@@ -1,42 +1,29 @@
-// MapillaryJS 4.1.2 navigation and edge-awareness layer.
-// Uses only verified MapillaryJS APIs: sequenceedges, spatialedges, moveDir, getImage, getPointOfView.
-// Does not invent fake continuity where no photo exists.
+// MapillaryJS 4.1.2 graph navigation controller.
+// Uses only verified MapillaryJS APIs: sequenceedges, spatialedges, moveDir,
+// getImage, getPointOfView. Never fabricates unsupported directions.
 import { NavigationDirection } from 'mapillary-js';
-import { walkDirection } from './geo.js';
+import { classifyRelativeTurn, normDeg, shortestAngleDelta, walkDirection } from './geo.js';
 
 export class NavigationController {
-  constructor(viewer, { onStateChange } = {}) {
+  constructor(viewer, { onEdgesChange } = {}) {
     this.viewer = viewer;
-    this.onStateChange = onStateChange;
+    this.onEdgesChange = onEdgesChange;
     this.sequenceEdges = [];
     this.spatialEdges = [];
     this.busy = false;
     this.currentImage = null;
 
-    this.state = {
-      canForward: true,
-      canBack: true,
-      canLeft: false,
-      canRight: false,
-      hasSequenceNext: false,
-      hasSequencePrev: false,
-      isPano: false,
-      busy: false,
-      edgeCount: 0,
-      lastError: null,
-    };
-
     this._onSequenceEdges = (e) => {
       this.sequenceEdges = e?.status?.edges ?? [];
-      this._recompute();
+      this.onEdgesChange?.(this.getSummary());
     };
     this._onSpatialEdges = (e) => {
       this.spatialEdges = e?.status?.edges ?? [];
-      this._recompute();
+      this.onEdgesChange?.(this.getSummary());
     };
     this._onImage = (e) => {
       this.currentImage = e?.image ?? null;
-      this._recompute();
+      this.onEdgesChange?.(this.getSummary());
     };
 
     viewer.on('sequenceedges', this._onSequenceEdges);
@@ -45,99 +32,145 @@ export class NavigationController {
   }
 
   _hasSpatial(dir) {
-    return this.spatialEdges.some((edge) => edge?.data?.direction === dir);
+    return this.spatialEdges.find((edge) => edge?.data?.direction === dir) ?? null;
   }
 
   _hasSequence(dir) {
-    return this.sequenceEdges.some((edge) => edge?.data?.direction === dir);
+    return this.sequenceEdges.find((edge) => edge?.data?.direction === dir) ?? null;
   }
 
-  _recompute() {
-    const hasSeqNext = this._hasSequence(NavigationDirection.Next);
-    const hasSeqPrev = this._hasSequence(NavigationDirection.Prev);
-    const hasSpFwd = this._hasSpatial(NavigationDirection.StepForward);
-    const hasSpBack = this._hasSpatial(NavigationDirection.StepBackward);
-    const hasLeft = this._hasSpatial(NavigationDirection.TurnLeft)
-      || this._hasSpatial(NavigationDirection.StepLeft);
-    const hasRight = this._hasSpatial(NavigationDirection.TurnRight)
-      || this._hasSpatial(NavigationDirection.StepRight);
-
-    // If edge events haven't fired yet, allow trying forward/back along the sequence.
-    const seqLoaded = this.sequenceEdges.length > 0 || this.spatialEdges.length > 0;
-    this.state = {
-      canForward: seqLoaded ? (hasSeqNext || hasSeqPrev || hasSpFwd) : true,
-      canBack: seqLoaded ? (hasSeqNext || hasSeqPrev || hasSpBack) : true,
-      canLeft: hasLeft,
-      canRight: hasRight,
-      hasSequenceNext: hasSeqNext,
-      hasSequencePrev: hasSeqPrev,
+  getSummary() {
+    return {
       isPano: this.currentImage?.cameraType === 'spherical',
+      sequenceEdges: this.sequenceEdges.length,
+      spatialEdges: this.spatialEdges.length,
+      hasLateral: Boolean(
+        this._hasSpatial(NavigationDirection.TurnLeft)
+        || this._hasSpatial(NavigationDirection.StepLeft)
+        || this._hasSpatial(NavigationDirection.TurnRight)
+        || this._hasSpatial(NavigationDirection.StepRight),
+      ),
       busy: this.busy,
-      edgeCount: this.sequenceEdges.length + this.spatialEdges.length,
-      lastError: this.state.lastError,
     };
-    this.onStateChange?.(this.state);
-  }
-
-  async _resolveDirection(action) {
-    if (action === 'left') {
-      if (this._hasSpatial(NavigationDirection.TurnLeft)) return NavigationDirection.TurnLeft;
-      if (this._hasSpatial(NavigationDirection.StepLeft)) return NavigationDirection.StepLeft;
-      return null;
-    }
-    if (action === 'right') {
-      if (this._hasSpatial(NavigationDirection.TurnRight)) return NavigationDirection.TurnRight;
-      if (this._hasSpatial(NavigationDirection.StepRight)) return NavigationDirection.StepRight;
-      return null;
-    }
-
-    const forward = action === 'forward';
-    // Prefer native spatial forward/back if available (preserves view direction nicely at junctions).
-    if (forward && this._hasSpatial(NavigationDirection.StepForward)) {
-      return NavigationDirection.StepForward;
-    }
-    if (!forward && this._hasSpatial(NavigationDirection.StepBackward)) {
-      return NavigationDirection.StepBackward;
-    }
-
-    const [pov, image] = await Promise.all([
-      this.viewer.getPointOfView(),
-      this.viewer.getImage(),
-    ]);
-    const dir = walkDirection(pov.bearing, image.compassAngle, forward);
-    return dir === 'next' ? NavigationDirection.Next : NavigationDirection.Prev;
   }
 
   /**
-   * Step in a direction: 'forward' | 'back' | 'left' | 'right'.
-   * Returns { moved: boolean, direction, pov, image, reason? }.
+   * Return the genuinely available forward/left/right route options relative to `headingDeg`.
+   * Only includes directions supported by real MapillaryJS edges (never invents fake options).
    */
-  async step(action) {
-    if (this.busy) return { moved: false, reason: 'busy' };
-    this.busy = true;
-    this.state = { ...this.state, busy: true, lastError: null };
-    this.onStateChange?.(this.state);
+  getRouteOptions(headingDeg) {
+    const options = [];
+    const seenKinds = new Set();
 
-    try {
-      const povBefore = await this.viewer.getPointOfView();
-      const targetDir = await this._resolveDirection(action);
-      if (targetDir === null) {
-        return { moved: false, reason: 'unavailable' };
+    const addOption = (kind, label, direction, bearing) => {
+      if (seenKinds.has(kind)) return;
+      seenKinds.add(kind);
+      options.push({ kind, label, direction, bearing: normDeg(bearing) });
+    };
+
+    // Prefer spatial forward/left/right when available because they carry worldMotion/bearing.
+    const spFwd = this._hasSpatial(NavigationDirection.StepForward);
+    if (spFwd) {
+      const b = Number.isFinite(spFwd.data?.worldMotionAzimuth)
+        ? (spFwd.data.worldMotionAzimuth * 180) / Math.PI
+        : headingDeg;
+      addOption('straight', 'Straight ahead', NavigationDirection.StepForward, b);
+    }
+
+    const spLeft = this._hasSpatial(NavigationDirection.TurnLeft)
+      ?? this._hasSpatial(NavigationDirection.StepLeft);
+    if (spLeft) {
+      const dir = spLeft.data.direction;
+      const b = Number.isFinite(spLeft.data?.worldMotionAzimuth)
+        ? (spLeft.data.worldMotionAzimuth * 180) / Math.PI
+        : headingDeg - 90;
+      addOption('left', 'Left', dir, b);
+    }
+
+    const spRight = this._hasSpatial(NavigationDirection.TurnRight)
+      ?? this._hasSpatial(NavigationDirection.StepRight);
+    if (spRight) {
+      const dir = spRight.data.direction;
+      const b = Number.isFinite(spRight.data?.worldMotionAzimuth)
+        ? (spRight.data.worldMotionAzimuth * 180) / Math.PI
+        : headingDeg + 90;
+      addOption('right', 'Right', dir, b);
+    }
+
+    // Add sequence continuation if not already represented as straight ahead.
+    const compass = this.currentImage?.compassAngle ?? headingDeg;
+    const seqPref = walkDirection(headingDeg, compass, true);
+    const seqDir = seqPref === 'next' ? NavigationDirection.Next : NavigationDirection.Prev;
+    const seqEdge = this._hasSequence(seqDir);
+    if (seqEdge && !seenKinds.has('straight')) {
+      const rel = classifyRelativeTurn(headingDeg, compass);
+      const bearing = seqPref === 'next' ? compass : normDeg(compass + 180);
+      if (rel !== 'back') {
+        addOption('straight', 'Straight ahead', seqDir, bearing);
       }
+    }
 
-      const image = await this.viewer.moveDir(targetDir);
+    // Ensure consistent Left / Straight / Right order.
+    const order = { left: 0, straight: 1, right: 2 };
+    return options.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+  }
+
+  /**
+   * Pick the best continuation along the street without unnecessary U-turns.
+   * Returns a NavigationDirection or null if at a dead-end.
+   */
+  async pickContinuationDirection(travelHeading) {
+    // 1. Prefer native spatial StepForward (continues naturally across nearby sequences).
+    if (this._hasSpatial(NavigationDirection.StepForward)) {
+      return NavigationDirection.StepForward;
+    }
+
+    // 2. Otherwise follow sequence edge aligned with `travelHeading`.
+    let image = this.currentImage;
+    if (!image) {
+      try { image = await this.viewer.getImage(); } catch { return null; }
+    }
+    const compass = image?.compassAngle ?? travelHeading;
+    const pref = walkDirection(travelHeading, compass, true);
+    const preferredDir = pref === 'next' ? NavigationDirection.Next : NavigationDirection.Prev;
+    if (this.sequenceEdges.length === 0 || this._hasSequence(preferredDir)) {
+      return preferredDir;
+    }
+
+    // 3. Check if a spatial turn leads closer to our heading than reversing.
+    let bestDir = null;
+    let bestDelta = 125;
+    for (const edge of this.spatialEdges) {
+      const dir = edge?.data?.direction;
+      if (dir === NavigationDirection.StepBackward || dir === NavigationDirection.TurnU) continue;
+      if (!Number.isFinite(edge?.data?.worldMotionAzimuth)) continue;
+      const b = normDeg((edge.data.worldMotionAzimuth * 180) / Math.PI);
+      const delta = Math.abs(shortestAngleDelta(travelHeading, b));
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestDir = dir;
+      }
+    }
+    return bestDir;
+  }
+
+  async move(direction) {
+    if (this.busy || direction === null || direction === undefined) {
+      return { moved: false, reason: this.busy ? 'busy' : 'end' };
+    }
+    this.busy = true;
+    this.onEdgesChange?.(this.getSummary());
+    try {
+      const image = await this.viewer.moveDir(direction);
       this.currentImage = image;
-      this.state = { ...this.state, lastError: null };
-      return { moved: true, direction: targetDir, pov: povBefore, image };
+      return { moved: true, direction, image };
     } catch (error) {
       const msg = error?.message ?? '';
-      // MapillaryJS throws CancelMapillaryError if another move started concurrently.
       const reason = /cancel/i.test(msg) ? 'cancelled' : 'end';
-      this.state = { ...this.state, lastError: reason === 'end' ? 'No imagery that way.' : null };
       return { moved: false, reason, error };
     } finally {
       this.busy = false;
-      this._recompute();
+      this.onEdgesChange?.(this.getSummary());
     }
   }
 
@@ -147,7 +180,7 @@ export class NavigationController {
       this.viewer.off('spatialedges', this._onSpatialEdges);
       this.viewer.off('image', this._onImage);
     } catch {
-      // Viewer may already be removed.
+      // Viewer already removed.
     }
   }
 }

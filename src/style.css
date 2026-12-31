@@ -1,16 +1,15 @@
 :root {
   --bg: #0c1016;
-  --surface: rgba(14, 18, 25, 0.84);
-  --surface-strong: rgba(17, 22, 31, 0.94);
+  --surface: rgba(14, 18, 25, 0.80);
+  --surface-strong: rgba(16, 21, 29, 0.94);
   --border: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-strong: rgba(255, 255, 255, 0.24);
   --text: #f3f5f8;
-  --text-muted: rgba(226, 232, 240, 0.68);
-  --text-subtle: rgba(203, 213, 225, 0.48);
+  --text-muted: rgba(226, 232, 240, 0.72);
+  --text-subtle: rgba(203, 213, 225, 0.50);
   --accent: #e4a13c;
   --accent-hover: #efb154;
   --accent-ink: #17120a;
-  --danger: #f08074;
   --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -47,10 +46,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   outline-offset: 2px;
 }
 
-/* Keep Mapillary attribution quiet and readable in bottom center-right */
 .mapillary-attribution-container {
   font-size: 11px;
-  opacity: 0.72;
+  opacity: 0.7;
 }
 
 /* === Launch & Loading Screen === */
@@ -63,9 +61,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   padding: 24px;
   background:
     radial-gradient(ellipse 90% 60% at 50% 100%, rgba(228, 161, 60, 0.16), transparent 62%),
-    radial-gradient(ellipse 75% 55% at 20% 12%, rgba(56, 94, 146, 0.24), transparent 65%),
+    radial-gradient(ellipse 75% 55% at 18% 12%, rgba(56, 94, 146, 0.24), transparent 65%),
     linear-gradient(180deg, #0a0e14 0%, #101620 55%, #16181c 100%);
-  transition: opacity 260ms var(--ease);
+  transition: opacity 280ms var(--ease);
 }
 
 .launch[hidden] {
@@ -78,7 +76,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   flex-direction: column;
   gap: 14px;
   padding: 36px 32px 28px;
-  background: rgba(14, 18, 25, 0.88);
+  background: rgba(14, 18, 25, 0.9);
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: 0 28px 64px rgba(0, 0, 0, 0.48);
@@ -95,7 +93,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
 .launch-card h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 4vw, 2.2rem);
+  font-size: clamp(1.75rem, 4vw, 2.15rem);
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.025em;
@@ -112,10 +110,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 6px 0 4px;
+  padding: 6px 0 2px;
 }
 
-.progress-wrap[hidden] {
+.progress-wrap[hidden],
+.launch-error[hidden],
+.launch-actions[hidden] {
   display: none;
 }
 
@@ -147,20 +147,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   color: var(--text-muted);
 }
 
-.launch-message {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-
-.launch-message[hidden],
-.launch-error[hidden],
-.launch-actions[hidden],
-.token-form[hidden] {
-  display: none;
-}
-
 .launch-error {
   margin: 0;
   padding: 10px 12px;
@@ -190,7 +176,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   font-family: var(--font-display);
   font-size: 0.92rem;
   font-weight: 600;
-  letter-spacing: -0.005em;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 120ms var(--ease);
@@ -226,64 +211,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   border-color: var(--border-strong);
 }
 
-.btn-full {
-  width: 100%;
-}
-
-.token-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.82rem;
-  color: var(--text-muted);
-}
-
-.field input,
-.jump-form input {
-  min-height: 40px;
-  padding: 8px 12px;
-  background: rgba(8, 11, 16, 0.85);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-}
-
-.field input::placeholder,
-.jump-form input::placeholder {
-  color: var(--text-subtle);
-}
-
-.field-hint {
-  margin: 0;
-  font-size: 0.76rem;
-  line-height: 1.45;
-  color: var(--text-subtle);
-}
-
-.field-hint code {
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-}
-
 .launch-credit {
   margin: 6px 0 0;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
+  line-height: 1.45;
   color: var(--text-subtle);
 }
 
-/* === In-Game HUD (No backdrop-filter over WebGL for fast rendering) === */
+/* === Minimal Exploration HUD (No backdrop-filter over WebGL) === */
 .hud {
   position: fixed;
   inset: 0;
@@ -295,14 +232,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   display: none;
 }
 
-/* Top-left unboxed location & compass readout */
 .hud-location {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
   left: max(16px, env(safe-area-inset-left));
   padding: 8px 12px;
-  background: rgba(12, 16, 22, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(12, 16, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 8px;
 }
 
@@ -311,16 +247,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   font-size: 0.92rem;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: var(--text);
   white-space: nowrap;
 }
 
 .hud-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin-top: 2px;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -346,7 +281,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   font-family: var(--font-display);
   font-size: 0.82rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
@@ -383,7 +317,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
 .drawer-label {
   font-size: 0.82rem;
   font-weight: 500;
-  color: var(--text);
 }
 
 .drawer-value {
@@ -409,7 +342,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   cursor: pointer;
 }
 
-/* Custom accessible toggle switch */
 .switch {
   position: relative;
   display: inline-flex;
@@ -508,16 +440,111 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   margin-top: 8px;
 }
 
+.jump-form input {
+  min-height: 36px;
+  padding: 6px 10px;
+  background: rgba(8, 11, 16, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
 .drawer-stats {
   margin: 0;
   font-size: 0.72rem;
   color: var(--text-subtle);
 }
 
-/* Transient bottom-center feedback toast */
+/* Skip intro button */
+.skip-intro {
+  position: fixed;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  right: max(24px, env(safe-area-inset-right));
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: rgba(14, 18, 25, 0.86);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.skip-intro[hidden] {
+  display: none;
+}
+
+/* Conversational major-intersection prompt */
+.route-prompt {
+  position: fixed;
+  bottom: max(82px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  width: min(440px, calc(100vw - 32px));
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: rgba(14, 18, 25, 0.92);
+  border: 1px solid rgba(228, 161, 60, 0.35);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.52);
+  text-align: center;
+}
+
+.route-prompt[hidden] {
+  display: none;
+}
+
+.route-street {
+  margin: 0 0 4px;
+  font-size: 0.76rem;
+  color: var(--accent);
+}
+
+.route-question {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.route-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.route-btn {
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.route-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.route-btn:active {
+  transform: scale(0.98);
+}
+
+/* Transient feedback */
 .hud-feedback {
   position: fixed;
-  bottom: max(126px, env(safe-area-inset-bottom));
+  bottom: max(84px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
@@ -526,7 +553,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   border: 1px solid var(--border);
   background: rgba(14, 18, 25, 0.88);
   font-size: 0.8rem;
-  color: var(--text);
   white-space: nowrap;
   max-width: calc(100vw - 32px);
   overflow: hidden;
@@ -537,89 +563,55 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   display: none;
 }
 
-/* Bottom-left game-style virtual thumbstick controller */
-.controller-wrap {
+/* Bottom-center minimal companion bar */
+.companion-bar {
   position: fixed;
   bottom: max(22px, env(safe-area-inset-bottom));
-  left: max(22px, env(safe-area-inset-left));
+  left: 50%;
+  transform: translateX(-50%);
   pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36);
 }
 
-.stick {
-  position: relative;
-  width: 112px;
-  height: 112px;
-  border-radius: 50%;
-  background: rgba(12, 16, 22, 0.74);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-  display: grid;
-  place-items: center;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-  transition: border-color 160ms var(--ease), opacity 160ms var(--ease);
+.bar-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
 }
 
-.stick[data-dragging="true"] {
-  cursor: grabbing;
-  border-color: rgba(228, 161, 60, 0.65);
+.bar-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
 }
 
-.stick[data-busy="true"] {
-  border-color: rgba(228, 161, 60, 0.5);
+.bar-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
-.stick-puck {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f1f4f8, #bfc7d1);
-  border: 1px solid rgba(0, 0, 0, 0.25);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
-  transform: translate3d(0, 0, 0);
-  transition: transform 170ms var(--ease), background-color 150ms var(--ease);
-  pointer-events: none;
+.bar-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
-.stick[data-dragging="true"] .stick-puck {
-  transition: none;
-  background: radial-gradient(circle at 35% 30%, #f8c673, #df9c37);
-}
-
-.stick-dir {
-  position: absolute;
-  font-size: 10px;
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.45);
-  pointer-events: none;
-  transition: color 140ms var(--ease), opacity 140ms var(--ease), transform 140ms var(--ease);
-}
-
-.stick-up { top: 9px; left: 50%; transform: translateX(-50%); }
-.stick-down { bottom: 9px; left: 50%; transform: translateX(-50%); }
-.stick-left { left: 10px; top: 50%; transform: translateY(-50%); }
-.stick-right { right: 10px; top: 50%; transform: translateY(-50%); }
-
-/* Hide left/right indicators entirely when Mapillary has no spatial turn/step edges */
-.stick-left[data-available="false"],
-.stick-right[data-available="false"] {
-  opacity: 0;
-}
-
-.stick-dir[data-available="false"] {
-  opacity: 0.14;
-}
-
-.stick-dir[data-active="true"] {
-  color: var(--accent);
-}
-
-/* Bottom-right discreet keyboard legend */
+/* Bottom-right discreet hint */
 .hud-keys {
   position: fixed;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: max(24px, env(safe-area-inset-bottom));
   right: max(22px, env(safe-area-inset-right));
   display: flex;
   align-items: center;
@@ -646,19 +638,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
   text-align: center;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .hud-keys {
     display: none;
-  }
-
-  .stick {
-    width: 104px;
-    height: 104px;
-  }
-
-  .stick-puck {
-    width: 40px;
-    height: 40px;
   }
 
   .launch-card {
@@ -674,11 +656,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible {
     opacity: 0.55;
   }
 
-  .stick-puck,
-  .btn,
-  .switch-track,
-  .switch-track::after,
-  .launch {
+  .btn, .route-btn, .bar-btn, .switch-track, .switch-track::after, .launch {
     transition: none;
   }
 }

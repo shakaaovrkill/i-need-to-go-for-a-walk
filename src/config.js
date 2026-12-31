@@ -1,16 +1,16 @@
 // Central configuration for I Need To Go For A Walk.
-// Configure the PUBLIC Mapillary client token here once for all players.
-// Never put a client secret in this file or anywhere in the repository.
+// The public Mapillary client token below is intentionally configured once by the owner
+// so visitors never need to create an account or paste a token.
+// NEVER place a private client secret here or anywhere in the repository.
 
 export const CONFIG = {
   appName: 'I Need To Go For A Walk',
 
-  // Paste your public Mapillary client token here (starts with "MLY|...").
-  // Leave empty to launch with the guided start screen and demo street fallback.
-  // Obtain a free public client token at: https://www.mapillary.com/dashboard/developers
-  mapillaryToken: '',
+  // Public Mapillary client token (verified live against graph.mapillary.com).
+  // Visitors use this automatically; ?token=... may still override during testing.
+  mapillaryToken: 'MLY|30243378765349029|efeae6e424458729d69c0b971ff1e01e',
 
-  // Default starting location loaded automatically when a token is configured.
+  // Default starting location loaded automatically when the app opens.
   defaultLocation: {
     id: 'times-square',
     name: 'Times Square, New York City',
@@ -19,7 +19,7 @@ export const CONFIG = {
     lng: -73.985611,
   },
 
-  // Expandable list of curated starting locations for future location selection.
+  // Expandable list of curated locations for future exploration.
   locations: [
     {
       id: 'times-square',
@@ -30,45 +30,58 @@ export const CONFIG = {
     },
   ],
 
-  // Expanding search radii (metres) used when looking for 360° connected imagery.
-  searchRadiiMetres: [45, 95, 180, 320],
+  // Expanding search radii (metres) used when locating connected 360° street views.
+  searchRadiiMetres: [55, 110, 190, 320],
   searchResultLimit: 250,
 
   // Optional CC0 rigged GLB character (e.g. Quaternius Universal Base Characters).
-  // Set to a local path such as 'assets/characters/player.glb' once added to the repo.
-  // When null (or if loading fails), the built-in articulated procedural character is used.
+  // Set to a local path such as 'assets/characters/companion.glb' once added.
+  // When null (or unreachable), the built-in articulated human companion is used.
   characterModelUrl: null,
 
-  // MapillaryJS viewer tuning.
+  // MapillaryJS viewer configuration.
   viewer: {
-    transitionMode: 'default', // 'default' uses smooth 3D transitions when supported
+    transitionMode: 'default', // uses native 3D transitions when supported
     imageTiling: true,
     cameraHeightDefault: 2.0,
     cameraHeightMin: 1.0,
     cameraHeightMax: 4.0,
   },
 
-  // Player locomotion & camera framing tuning.
-  player: {
-    distanceAhead: 5.0, // target metres in front of the camera
-    catchUpLag: 2.2, // metres behind target right after a step, so the walk animation plays
-    walkSpeed: 2.1, // m/s
-    turnSpeedDeg: 260, // deg/s for smooth orientation interpolation
+  // Companion physical movement & framing parameters (metres / seconds).
+  walker: {
+    heightMetres: 1.75,
+    followDistance: 4.8, // comfortable companion distance ahead of the camera
+    cruiseSpeed: 1.08, // relaxed human walking pace (0.9 - 1.2 m/s)
+    minSpeed: 0.45,
+    accel: 1.15, // m/s^2 smooth start
+    decel: 1.55, // m/s^2 smooth stop
+    turnRateDeg: 118, // deg/s natural human turning
+    strideLength: 1.38, // metres per full 2-step gait cycle (prevents foot sliding)
+    stepIntervalSec: 4.2, // relaxed cadence between photo steps while strolling
+    maxLateralOffset: 1.25, // max gentle sidestep (metres) around a detected pedestrian
+    introDurationSec: 4.2, // concise cinematic arrival sequence
   },
 
-  // NPC crowd tuning.
-  npc: {
-    maxCount: 10,
-    radius: 45,
-    sidewalkInner: 4.0, // metres from street centre line
-    sidewalkOuter: 7.0,
-    fadeInDist: 4.0, // fade smoothly near spawn/despawn boundary
-    cameraFadeNear: 2.0, // fade out if right in front of the lens
-    cameraFadeFar: 3.4,
-    horizonFadeStart: 30, // blend softly into distant street photography
+  // Road classification (OpenStreetMap Overpass API) for major-intersection prompts.
+  roads: {
+    enabled: true,
+    overpassUrl: 'https://overpass-api.de/api/interpreter',
+    queryRadiusMetres: 110,
+    intersectionMatchMetres: 28,
+    minMajorCooldownMetres: 26, // avoid re-asking repeatedly near the same junction
   },
 
-  // Reserved hooks for upcoming features (not yet active in UI).
+  // Subtle pedestrian awareness via Mapillary image detections (human--person--*).
+  pedestrians: {
+    enabled: true,
+    maxDistMetres: 9.0,
+    closeDistMetres: 4.6,
+    veryCloseDistMetres: 2.8,
+    corridorHalfWidth: 1.35,
+  },
+
+  // Reserved hooks for future modules.
   features: {
     audio: false,
     missions: false,
@@ -81,9 +94,8 @@ export const CONFIG = {
 
 export const PREF_KEYS = {
   cameraHeight: 'cameraHeight',
-  crowdOn: 'crowdOn',
-  hudOpen: 'hudOpen',
-  mapillaryToken: 'mapillaryToken',
+  pedestrianAwareness: 'pedestrianAwareness',
+  introEnabled: 'introEnabled',
   appearance: 'characterAppearance',
 };
 
@@ -108,12 +120,10 @@ export function savePreference(key, value) {
 
 /**
  * Resolve the public Mapillary client token.
- * Priority: central CONFIG.mapillaryToken -> URL ?token=... -> saved localStorage override.
+ * Priority: optional URL ?token=... test override -> central CONFIG.mapillaryToken.
+ * Visitors never need to enter a token.
  */
 export function resolveMapillaryToken(searchString = '') {
-  const configured = (CONFIG.mapillaryToken ?? '').trim();
-  if (configured) return configured;
-
   if (searchString) {
     try {
       const params = new URLSearchParams(searchString);
@@ -123,6 +133,5 @@ export function resolveMapillaryToken(searchString = '') {
       // Ignore malformed query string.
     }
   }
-
-  return (loadPreference(PREF_KEYS.mapillaryToken, '') ?? '').trim();
+  return (CONFIG.mapillaryToken ?? '').trim();
 }

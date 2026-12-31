@@ -1,31 +1,46 @@
 # Handoff
 
-## Done (30 Dec 2026)
-- **Centralised configuration (`src/config.js`)**: public Mapillary client token placeholder (never a secret), default location set to **Times Square, New York City (`40.757417, -73.985611`)**, expanding search radii (`45→95→180→320 m`), character GLB hook, gameplay tuning, saved preference helpers, and reserved feature flags.
-- **Automatic startup & loading screen (`src/main.js`, `index.html`, `src/style.css`)**: no longer prompts for photo IDs or coordinates. Auto-launches Times Square when a token is configured; shows a welcoming dusk launch screen with instant **Enter Demo Street** fallback and optional token connector when no token is set yet.
-- **Upgraded Mapillary search (`src/imagery.js`, `src/geo.js`)**: queries Mapillary Graph API v4 with `fields=id,is_pano,sequence,compass_angle,computed_geometry`, expands outward across radii, strongly prefers 360° panoramas in connected sequences, and classifies token/network/coverage errors cleanly.
-- **Navigation & transition layer (`src/navigation.js`)**: uses verified MapillaryJS 4.1.2 `TransitionMode.Default`, `imageTiling: true`, `component.cache: true`, and `sequenceedges`/`spatialedges` listeners so left/right controls only activate when genuine spatial edges exist.
-- **Articulated human character & GLB loader (`src/person.js`, `src/character.js`)**: replaced box people with proportioned stylized humans (~1.72 m, sculpted torso/limbs/head/shoes, 6 hairstyles, jacket/hoodie/t-shirt, player commuter backpack, PBR materials, layered radial + directional contact shadows) driven by real `THREE.AnimationMixer` Idle/Walk clip blending. Added `src/character.js` with `GLTFLoader` ready for Quaternius CC0 Universal Base Characters (`CONFIG.characterModelUrl`).
-- **Smarter deterministic NPCs (`src/npc.js`)**: left/right sidewalk lanes, personal-space spacing, 3 speed profiles (stroller/walker/commuter), smooth acceleration/deceleration, smooth turning (`turn` state), and spawn/horizon/camera-proximity opacity fading.
-- **3-point lighting & rendering polish (`src/world-layer.js`)**: warm key + cool sky/ground hemisphere + rim light, zero-GC render loop, mixer updates, opacity control, safe resource disposal. Documented MapillaryJS's real `ICustomRenderer` occlusion limitation.
-- **Game-style UI & virtual thumbstick (`src/controls.js`, `index.html`, `src/style.css`)**: draggable spring-return circular thumbstick (touch/mouse) + WASD/Arrow support, unboxed top-left location/compass/distance readout, collapsible top-right Controls drawer (`H`), no `backdrop-filter` over WebGL.
-- **Richer procedural demo street (`src/demo-pano.js`)**: asphalt grain, amber centerlines, crosswalks, stone curbs, storefront awnings, lit shop windows, window mullions, and daylight sky glow.
-- **Tests & server**: expanded unit tests (`tests/config.test.js`, `tests/geo.test.js`, `tests/npc.test.js`, `tests/quality.test.js`, `tests/demo-pano.test.js`) and updated `package.json` lint checks.
+## Done (30 Dec 2026 — Autonomous Companion Evolution)
+- **Removed NPC system & manual joystick completely**: deleted `src/npc.js`, `tests/npc.test.js`, and `src/controls.js`. Removed all NPC spawning, toggling, counting, and crowd-related quality adjustments across the app, HUD, `package.json`, tests, and docs. Our companion is now the only generated human in the scene.
+- **Configured central public Mapillary token (`src/config.js`)**: set the owner's verified public Mapillary client token (`MLY|...`, never a private secret) so visitors load **Times Square, New York City (`40.757417, -73.985611`)** automatically with zero login or token entry. `?token=...` still works as an optional override for testing.
+- **Fixed startup & Retry (`src/startup.js`, `src/main.js`)**: added `StartupController` with in-flight guarding and sequence invalidation so duplicate clicks cannot race multiple viewers and **Try Times Square again** cleanly tears down and resets state.
+- **Autonomous locomotion & physics (`src/physics.js`, `src/walker-ai.js`)**:
+  - Fixed-substep (`<= 0.02 s`) `WalkerPhysics` with smooth accel/decel (`1.08 m/s` relaxed pace), shortest-arc turning, lateral offset clamping, and distance-locked `stridePhase` (zero foot sliding across 30/60/120 FPS).
+  - Pure 9-state `WalkerAI`: `Idle`, `StartingWalk`, `Walking`, `ApproachingIntersection`, `WaitingForDirection`, `Turning`, `WalkingAgain`, `AvoidingPedestrian`, `BriefInteraction`.
+- **Major-intersection prompting (`src/roads.js`, `src/navigation.js`)**:
+  - Queries OpenStreetMap Overpass API (cached per ~110 m tile) to identify genuine major crossings (`primary`/`secondary`/`tertiary`/trunk/motorway or multi-street named intersections) and ignores split segments of the same road.
+  - Asks *"Which way should we go?"* once per junction with cooldown and ONLY genuine Mapillary direction edges (`Left`, `Straight ahead`, `Right`). Falls back cleanly to Mapillary spatial lateral branches when Overpass is unavailable.
+- **Subtle real-pedestrian awareness (`src/pedestrians.js`)**:
+  - Pure zero-dependency MVT protobuf polygon decoder for Mapillary `/{image_id}/detections` (`human--person*`, `human--rider*`).
+  - Cached per image ID; drives gentle sidestepping, slight slowing, or a brief polite pause/wave with sticky passing-side hysteresis. Toggleable in the Controls drawer and automatically scaled back on `Battery`/`Balanced` quality tiers.
+- **Upgraded single companion & ENU audit (`src/person.js`, `src/character.js`, `src/world-layer.js`, `src/geo.js`)**:
+  - ~1.75 m tall articulated companion with procedural woven fabric textures (`SRGBColorSpace`), clothing detail, layered contact shadows, and 4 `AnimationClip`s (`Idle`, `Walk`, `LookAround`, `Wave`) scrubbed directly from `stridePhase`.
+  - Audited ENU transform (`localToReferenceEnu()` + `bearingToYawRad()`), 3-point urban daylight lighting, zero-GC render loop, and full disposal.
+- **Cinematic intro (`src/cinematic.js`)**: smooth arrival glide using supported MapillaryJS `setZoom()`/`setCenter()` calls, cancellable by dragging or **Skip intro**.
+- **Adaptive quality without NPCs (`src/quality.js`)**: 3 tiers (`Battery`, `Balanced`, `High`) tuning shadow layering, cloth detail, pedestrian detection, and look-around frequency.
+- **Companion HUD (`index.html`, `src/style.css`, `src/main.js`)**: atmospheric auto-loading launch screen, clear `Live street` vs `Offline demo` status, intersection dialogue, minimal bottom **Pause / Follow view** bar, and collapsible top-right **Controls (`H`)** drawer. No `backdrop-filter` over WebGL.
+- **Comprehensive unit tests (`tests/*.test.js`)**: updated `config`, `geo`, and `quality` tests and added `physics`, `walker-ai`, `roads`, `pedestrians`, and `startup` test suites.
 
-## Not yet tested
-- Live Mapillary Times Square search and walking with a real public client token (needs owner's `MLY|...` token pasted in `src/config.js` or entered in the launch screen's token drawer).
-- Actual MapillaryJS spatial `TurnLeft`/`TurnRight` edges on dense Times Square intersections.
-- Dropping in an external Quaternius CC0 `.glb` model file (loader wired and import map includes `three/addons/`, untested with a real `.glb`).
-- Real mobile phone touch ergonomics and owner's laptop frame rate.
+## Verified in this environment
+- Live Mapillary Graph API v4 check with configured public token: Times Square returned 250 images including 21 real 360° panoramas.
+- Live Mapillary Detections API check (`185402020504346`): returned 752 detections including 36 `human--person--individual` MVT polygons.
+- Live OpenStreetMap Overpass API check (with standard `User-Agent` header): returned valid JSON highway ways for Times Square.
+- Automated Node unit tests (`npm test`), syntax checks (`npm run lint`), and HTTP route checks (run at end of turn).
+
+## Not yet verified (requires a real browser / device)
+- End-to-end visual walk-through in an incognito browser on GitHub Pages confirming WebGL rendering, animation feel, intersection prompt timing, and **Try Times Square again** UX.
+- Real-device laptop/phone FPS measurement across `Battery`, `Balanced`, and `High` tiers.
+- Loading an external CC0 Quaternius `.glb` file via `CONFIG.characterModelUrl` (pipeline wired and untested with a real `.glb`).
+- Browser-side Overpass API CORS/rate-limit behavior under heavy repeat use (curl test succeeded; graceful spatial fallback is implemented).
 
 ## Next
-1. Paste your public Mapillary client token into `src/config.js` (`mapillaryToken`).
-2. Test Times Square startup, camera height calibration (note ideal value for Times Square captures), walking transitions, and junction spatial edges; record results here.
-3. Optional: download a CC0 rigged character from Quaternius Universal Base Characters, place at `assets/characters/player.glb`, expose `/assets` in `server.js`, and set `CONFIG.characterModelUrl`.
-4. Build Phase 5 modules on top of `Game.on()` hooks (`audio.js` footsteps, `missions.js`, day/night tint, weather).
+1. Open the published GitHub Pages link in an incognito window to verify Times Square auto-launch, cinematic intro, stride grounding, and intersection prompts end-to-end.
+2. Fine-tune `CONFIG.viewer.cameraHeightDefault` and `CONFIG.walker.stepIntervalSec` after observing real Times Square panoramas.
+3. Optionally drop a CC0 rigged GLB from Quaternius Universal Base Characters into `assets/characters/companion.glb`, expose `/assets` in `server.js`, and set `CONFIG.characterModelUrl`.
+4. Add optional immersion modules on top of `Game.on()` hooks (`audio.js` footsteps/ambience, curated location switcher, missions).
 
 ## Known limits
-- **Occlusion:** MapillaryJS 4.1.2 `ICustomRenderer` draws custom 3D geometry strictly on top of street photography; cars and walls in photos cannot natively hide characters. Self-occlusion between 3D characters, contact shadows, and horizon/camera fading are implemented as the strongest lightweight alternative.
-- **Camera height:** estimated (slider `1.0–4.0 m`, smoothly damped and persisted).
-- **Curving streets / pavement captures:** NPCs align to the inferred street axis; photos captured far off the road centreline can shift apparent pavement alignment.
-- **Expected console warning:** `"Multiple instances of Three.js"` is expected because MapillaryJS bundles its own internal Three.js copy.
+- **Occlusion:** MapillaryJS 4.1.2 `ICustomRenderer` always draws custom 3D geometry on top of street photography; cars and walls in photos cannot natively occlude the companion.
+- **Monocular pedestrian depth:** 2D image detections yield rough angular-height distance estimates assuming a ~1.7 m adult—used only for subtle sidestepping/slowing, not exact 3D collision.
+- **Overpass availability:** Public Overpass servers can occasionally throttle requests; the app falls back automatically to Mapillary spatial-branch checks.
+- **Expected console warning:** `"Multiple instances of Three.js"` comes from MapillaryJS bundling its own internal Three.js copy.

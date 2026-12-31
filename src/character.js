@@ -1,9 +1,7 @@
-// Dual-mode character loader.
+// Dual-mode character loader for the single companion character.
 // Supports loading a CC0 rigged GLB/glTF model (e.g. Quaternius Universal Base Characters)
 // when CONFIG.characterModelUrl is configured, with automatic fallback to our high-detail
-// articulated procedural character (src/person.js).
-//
-// Also owns saved character appearance preferences for future customisation UI.
+// articulated procedural companion (src/person.js).
 import * as THREE from 'three';
 import { CONFIG, PREF_KEYS, loadPreference, savePreference } from './config.js';
 import { PLAYER_LOOK, buildPerson } from './person.js';
@@ -31,31 +29,28 @@ function findClip(clips, patterns) {
 }
 
 /**
- * Attempt to load an external CC0 GLB character (e.g. Quaternius Universal Base Characters).
- * Normalises Y-up GLB coordinates into MapillaryJS's Z-up space, grounds feet at z = 0,
- * and binds Idle / Walk clips into a THREE.AnimationMixer.
+ * Load an external CC0 GLB character (e.g. Quaternius Universal Base Characters).
+ * Normalises Y-up GLB coordinates to MapillaryJS Z-up ENU facing +Y (North),
+ * scales accurately to real adult height in metres, and grounds feet at z = 0.
  */
-export async function loadGltfCharacter(url, { heightTarget = 1.72 } = {}) {
+export async function loadGltfCharacter(url, { heightTarget = CONFIG.walker.heightMetres } = {}) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(url);
 
   const root = new THREE.Group();
-  root.name = 'person-gltf';
+  root.name = 'companion-gltf';
 
-  // GLB models are Y-up facing +Z; MapillaryJS is Z-up facing +Y.
   const model = gltf.scene;
   model.rotation.x = Math.PI / 2;
   root.add(model);
 
-  // Measure & scale to realistic adult height, grounded flush at z = 0.
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
   box.getSize(size);
   if (size.z > 0.01) {
-    const s = heightTarget / size.z;
-    model.scale.setScalar(s);
+    model.scale.setScalar(heightTarget / size.z);
     root.updateMatrixWorld(true);
     box.setFromObject(model);
   }
@@ -65,7 +60,6 @@ export async function loadGltfCharacter(url, { heightTarget = 1.72 } = {}) {
   model.traverse((node) => {
     if (node.isMesh) {
       node.castShadow = true;
-      node.receiveShadow = false;
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       mats.forEach((m) => { if (m && !materials.includes(m)) materials.push(m); });
     }
@@ -74,34 +68,33 @@ export async function loadGltfCharacter(url, { heightTarget = 1.72 } = {}) {
   const mixer = new THREE.AnimationMixer(model);
   const idleClip = findClip(gltf.animations, [/idle/i, /stand/i]) ?? gltf.animations[0];
   const walkClip = findClip(gltf.animations, [/walk/i, /stride/i, /run/i]) ?? idleClip;
-  const idleAction = idleClip ? mixer.clipAction(idleClip) : null;
-  const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
-  idleAction?.play();
-  walkAction?.play();
-  idleAction?.setEffectiveWeight(1);
-  walkAction?.setEffectiveWeight(0);
+  const actions = {
+    idle: idleClip ? mixer.clipAction(idleClip) : null,
+    walk: walkClip ? mixer.clipAction(walkClip) : null,
+  };
+  actions.idle?.play();
+  actions.walk?.play();
+  actions.idle?.setEffectiveWeight(1);
+  actions.walk?.setEffectiveWeight(0);
 
   root.userData = {
     mixer,
-    actions: idleAction && walkAction ? { idle: idleAction, walk: walkAction } : null,
+    actions: actions.idle && actions.walk ? actions : null,
     materials,
     walkWeight: 0,
-    opacity: 1,
+    lookWeight: 0,
+    waveWeight: 0,
     source: 'gltf',
   };
   return root;
 }
 
-/**
- * Create the player character: uses CONFIG.characterModelUrl when present and reachable,
- * otherwise cleanly uses our built-in articulated human character.
- */
-export async function createPlayerCharacter(appearance = loadPlayerAppearance()) {
+export async function createCompanionCharacter(appearance = loadPlayerAppearance()) {
   if (CONFIG.characterModelUrl) {
     try {
       return await loadGltfCharacter(CONFIG.characterModelUrl);
     } catch (err) {
-      console.warn('[character] Could not load GLB model, using built-in character:', err?.message ?? err);
+      console.warn('[character] GLB unavailable, using built-in companion:', err?.message ?? err);
     }
   }
   return buildPerson(appearance);

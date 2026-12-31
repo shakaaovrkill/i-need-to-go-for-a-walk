@@ -1,49 +1,42 @@
 # Architecture
-Plain HTML and ES modules with no build step. Libraries load from jsDelivr through the import map in `index.html`, served locally/hosted by `server.js` (Express on port 3000).
+Plain HTML, CSS, and JavaScript ES modules with **no build step**. Libraries load from jsDelivr via the import map in `index.html`, compatible with both GitHub Pages and the Express static server (`server.js` on port `3000`).
 
 | File | Job |
 |---|---|
-| `server.js` | Minimal Express static server (`/` + `/src`) bound to `0.0.0.0:3000` |
-| `index.html` | Page shell, atmospheric launch/loading screen, minimal HUD, Controls drawer, virtual thumbstick, import map |
-| `src/config.js` | Central configuration: public Mapillary token placeholder, Times Square default location, search radii, tuning constants, preference helpers, feature flags |
-| `src/main.js` | Automatic launch flow (Times Square if token configured, welcoming demo fallback otherwise), location switching, error handling |
-| `src/imagery.js` | Only module calling Mapillary Graph API v4 (`findBestStartImage` with expanding radii + error classification) |
-| `src/navigation.js` | MapillaryJS 4.1.2 edge-aware navigation (`sequenceedges`, `spatialedges`, `moveDir`, `TransitionMode.Default`, cache enabled) |
-| `src/controls.js` | Game-style draggable virtual thumbstick (touch & mouse) + WASD/Arrow keyboard bindings gated by real spatial edges |
-| `src/game.js` | Core coordinator: damped player locomotion, event bus (`on`/`emit`), NPC crowd, quality governor, saved prefs, clean `dispose()` |
-| `src/character.js` | Dual-mode player character loader: optional CC0 GLB via `GLTFLoader` with automatic fallback to `src/person.js`, plus saved appearance helpers |
-| `src/person.js` | Articulated stylized human (~1.72 m, PBR materials, 6 hairstyles, outfits, backpack/crossbody, layered contact shadow, `THREE.AnimationMixer` Idle/Walk blending) |
-| `src/npc.js` | Deterministic sidewalk-lane `Crowd` simulation with spacing checks, speed profiles, smooth turning, and spawn/horizon/camera opacity fading (pure logic, tested) |
-| `src/world-layer.js` | Three.js `ICustomRenderer` inside MapillaryJS: 3-point urban daylight lighting, `AnimationMixer` driving, opacity fading, zero-GC render loop, disposal |
-| `src/quality.js` | Frame-rate governor adjusting active NPC count (2–10) cleanly (pure logic, tested) |
-| `src/geo.js` | Pure maths: coordinates, distances, shortest-arc angle lerping, bbox builder, sequence-aware 360° image ranking, damping (tested) |
-| `src/demo-provider.js`, `src/demo-pano.js` | Procedural 360° street data provider so the real viewer/navigation/renderer stack runs offline with no token |
+| `server.js` | Minimal Express 5 static server (`/` + `/src`) bound to `0.0.0.0:3000` |
+| `index.html` | Page shell, atmospheric auto-loading screen, companion HUD, intersection prompt, collapsible Controls drawer (`H`), import map |
+| `src/config.js` | Central configuration: owner's public Mapillary client token, Times Square default (`40.757417, -73.985611`), expanding search radii, `walker` physics constants, `roads` & `pedestrians` settings, preference helpers |
+| `src/startup.js` | Pure `StartupController` guarding against duplicate concurrent launches, invalidating stale runs, and resetting state cleanly on Retry or error |
+| `src/main.js` | Auto-start flow (Times Square live street with clean offline demo fallback), event wiring, safe DOM updates (`textContent`/`replaceChildren`), HUD & drawer |
+| `src/imagery.js` | Mapillary Graph API v4 search (`findBestStartImage` across expanding radii preferring connected 360° panoramas + error classification) |
+| `src/navigation.js` | MapillaryJS 4.1.2 edge-aware navigation (`sequenceedges`, `spatialedges`, `moveDir`, `TransitionMode.Default`), exposing genuine `Left`/`Straight`/`Right` options and continuation steering |
+| `src/physics.js` | Pure fixed-substep (`MAX_SUBSTEP = 0.02s`) `WalkerPhysics`: smooth accel/decel, shortest-arc turning, lateral offset clamping, and distance-locked `stridePhase` (zero foot sliding across 30/60/120 FPS) |
+| `src/walker-ai.js` | Pure 9-state `WalkerAI` (`Idle`, `StartingWalk`, `Walking`, `ApproachingIntersection`, `WaitingForDirection`, `Turning`, `WalkingAgain`, `AvoidingPedestrian`, `BriefInteraction`) |
+| `src/roads.js` | OpenStreetMap Overpass API road-hierarchy fetcher (cached per ~110 m tile), pure `extractMajorIntersections()`, and `evaluateIntersectionPrompt()` with dedupe, cooldown, and Mapillary spatial-branch fallback |
+| `src/pedestrians.js` | Pure zero-dependency Mapillary MVT protobuf polygon decoder (`decodeMvtBounds`), monocular distance estimator, cached `/{image_id}/detections` loader, and hysteresis-friendly avoidance evaluator |
+| `src/cinematic.js` | `CinematicIntro` arrival sequence using supported MapillaryJS 4.1.2 `setZoom()`/`setCenter()` calls, auto-cancelling on drag or Skip, plus `recenter()` |
+| `src/character.js` | Companion loader (`createCompanionCharacter()`): optional CC0 rigged GLB via `GLTFLoader` with automatic fallback to `src/person.js` |
+| `src/person.js` | Single articulated human companion (~1.75 m tall) with procedural woven fabric textures (`SRGBColorSpace`), clothing detail, layered contact shadows, and 4 `AnimationClip`s (`Idle`, `Walk`, `LookAround`, `Wave`) scrubbed from `stridePhase` |
+| `src/world-layer.js` | Three.js `ICustomRenderer` inside MapillaryJS for the single companion: `localToReferenceEnu()` + `bearingToYawRad()`, 3-point daylight lighting, shadow mode switching, zero-GC render loop, disposal |
+| `src/game.js` | Coordinator tying together viewer, `NavigationController`, `WalkerPhysics`, `WalkerAI`, `CinematicIntro`, `roads.js`, `pedestrians.js`, `QualityGovernor`, event bus (`on`/`emit`), and clean `dispose()` |
+| `src/quality.js` | Pure 3-level `QualityGovernor` (`Battery`, `Balanced`, `High`) tuning shadow layering, cloth detail, pedestrian detection, and look-around frequency (no NPC counts) |
+| `src/geo.js` | Pure ENU coordinate & angle helpers (`shortestAngleDelta`, `rotateToward`, `bearingToYawRad`, `fromMetres`, `localToReferenceEnu`, `bearingBetweenLngLat`, `classifyRelativeTurn`, `rankImages`, `damp`) |
+| `src/demo-provider.js`, `src/demo-pano.js` | Procedural 360° offline street running through the exact same MapillaryJS viewer, navigation, physics, and AI stack when live imagery is unavailable |
 
-Planned expansion hooks (reserved in `CONFIG.features` and `Game.on()`):
-- `src/audio.js` (footsteps triggered by `step` / `image` events + ambient street bed)
-- `src/missions.js` (objectives subscribing to `image` / `distanceWalked`)
-- `src/weather.js` / day-night grading layer
-- `src/minimap.js` (future location browser driven by `CONFIG.locations`)
+## Why the architecture changed (autonomous companion evolution)
+The previous multi-NPC crowd prototype (`src/npc.js`) and manual virtual thumbstick (`src/controls.js`) were removed completely. The experience now centres on following **one autonomous companion** at a relaxed `1.08 m/s` pace, pausing at genuine intersections to ask the player which real branch to take, and reacting subtly to real pedestrians visible in Mapillary photographs.
 
-## How drawing & coordinates work
-MapillaryJS owns the canvas and camera. `WorldLayer` implements `ICustomRenderer` (`RenderPass.Opaque`) and receives view/projection matrices every frame.
-Coordinates are metres in topocentric ENU: **x = east, y = north, z = up**.
-GLB models are Y-up facing +Z, so `src/character.js` rotates them `+90°` around X and grounds `box.min.z = 0`.
+## Coordinate system & scale audit
+- World axes match MapillaryJS topocentric **ENU**: **`+x` = East, `+y` = North, `+z` = Up** (metres).
+- Bearings are degrees clockwise from North (`0 = N, 90 = E, 180 = S, 270 = W`).
+- The companion mesh faces `+Y` at `rotation.z = 0`, so `bearingToYawRad(bearingDeg)` returns `-(bearingDeg * Math.PI) / 180`.
+- `geodeticToEnu()` converts the street `origin` into the viewer `reference` frame **once**; `localToReferenceEnu()` then adds local `{ x, y, z }` metres directly (preventing double transforms).
+- Companion height is `1.75 m`, grounded flush at `z = 0`.
+- `WalkerPhysics` uses fixed `<= 0.02 s` sub-steps and advances `stridePhase` strictly by `distanceTravelled / strideLength`, which `src/person.js` scrubs onto the paused `Walk` clip so feet never slide across 30/60/120 FPS.
 
-## Research findings: Depth & Occlusion in MapillaryJS 4.1.2
-- Official MapillaryJS documentation confirms that `ICustomRenderer` only supports `RenderPass.Opaque` and renders street photography as a background layer.
-- **Native per-pixel occlusion between custom 3D characters and cars, people, or walls inside the photo does NOT occur.** Custom objects always draw on top of the street photo.
-- Mapillary's Structure-from-Motion (SfM) point clouds/meshes are sparse, vary widely by capture, and do not capture moving vehicles or pedestrians cleanly. Real-time client-side ML monocular depth estimation would be far too heavy for low-spec laptops.
-- **Implemented practical alternative:**
-  1. Accurate WebGL self-depth testing (`depthWrite: true`) so the player and NPCs properly occlude each other.
-  2. Layered radial + directional ground contact shadows anchoring every shoe sole to `z = 0`.
-  3. Distance-based atmospheric horizon fade (`30–45 m`), spawn fade-in, and camera-lens proximity fade (`2.0–3.4 m`) so NPCs never pop harshly over distant buildings or clip through the camera.
-  4. Deterministic sidewalk lane placement (`4.0–7.0 m` from the road centreline) with smooth steering and turning so NPCs stay out of assumed building fronts.
-
-## Key decisions
-- **MapillaryJS 4.1.2** with `imageTiling: true`, `component.cache: true`, and `TransitionMode.Default` so neighbouring imagery and transition meshes prefetch smoothly.
-- **Three.js 0.162.0** (last line supporting WebGL 1 fallback; the `"Multiple instances of Three.js"` console warning is expected because MapillaryJS bundles its own internal Three.js).
-- **No `backdrop-filter`** over the active WebGL canvas so software WebGL and low-spec laptops remain responsive.
-- **Centralised public token** in `src/config.js` (never a client secret). Priority: `CONFIG.mapillaryToken` → `?token=...` URL param → saved `localStorage` override.
-- **Honest navigation controls:** Left/right directional indicators on the virtual thumbstick stay hidden/disabled unless MapillaryJS actually reports `TurnLeft`/`TurnRight`/`StepLeft`/`StepRight` spatial edges.
-- **Demo street** uses a custom MapillaryJS `DataProviderBase`, exercising the exact same viewer, navigation, lighting, character, and crowd systems offline.
+## Honest technical limitations
+1. **MapillaryJS 4.1.2 occlusion:** `ICustomRenderer` only supports `RenderPass.Opaque` and draws custom 3D geometry strictly over the street photography backdrop. Native per-pixel occlusion behind cars, walls, or real pedestrians in the photo does **not** occur. Self-depth testing, layered contact shadows, and ground calibration are used as the strongest lightweight alternative.
+2. **2D monocular pedestrian awareness (`src/pedestrians.js`):** Mapillary's `detections` endpoint returns base64-encoded MVT polygons in 2D image coordinates (`human--person--*`, `human--rider--*`). Distances are monocular estimates assuming a ~1.7 m standing adult, so they are intentionally used only for gentle sidestepping, slight slowing, or a brief nod—never claimed as exact 3D collision detection.
+3. **Intersection detection fallback (`src/roads.js`):** Overpass API classifies major crossings using OpenStreetMap road hierarchy and caches results per ~110 m tile. If Overpass is unreachable or rate-limited, the app falls back to prompting only when Mapillary reports genuine lateral branches alongside a straight edge.
+4. **Public token & browser warnings:** `src/config.js` holds the owner's public Mapillary client token (never a private secret). The `"Multiple instances of Three.js"` console warning is expected because MapillaryJS bundles its own internal Three.js copy.
+5. **No `backdrop-filter` over WebGL:** HUD surfaces use clean translucent solid fills to keep low-spec laptops and software WebGL responsive.

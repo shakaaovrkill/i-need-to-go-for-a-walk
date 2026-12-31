@@ -1,40 +1,39 @@
 import { TransitionMode, Viewer } from 'mapillary-js';
-import {
-  CONFIG,
-  PREF_KEYS,
-  resolveMapillaryToken,
-  savePreference,
-} from './config.js';
+import { CONFIG, resolveMapillaryToken } from './config.js';
 import { DEMO_START_ID, DemoProvider } from './demo-provider.js';
 import { Game } from './game.js';
 import { parseLatLng } from './geo.js';
 import { classifyMapillaryError, findBestStartImage } from './imagery.js';
+import { StartupController } from './startup.js';
 
 const $ = (s) => document.querySelector(s);
 
 const els = {
+  viewer: $('#viewer'),
   launch: $('#launch'),
   launchLocation: $('#launch-location'),
   launchCoords: $('#launch-coords'),
   launchProgress: $('#launch-progress'),
   launchStatus: $('#launch-status'),
-  launchMessage: $('#launch-message'),
   launchError: $('#launch-error'),
   launchActions: $('#launch-actions'),
   btnRetry: $('#btn-retry'),
   btnDemo: $('#btn-demo'),
-  btnTokenToggle: $('#btn-token-toggle'),
-  tokenForm: $('#token-form'),
-  tokenInput: $('#token-input'),
-  btnTokenGo: $('#btn-token-go'),
   hud: $('#hud'),
   hudPlace: $('#hud-place'),
+  hudMode: $('#hud-mode'),
   hudHeading: $('#hud-heading'),
   hudDistance: $('#hud-distance'),
   hudFeedback: $('#hud-feedback'),
+  btnSkipIntro: $('#btn-skip-intro'),
+  routePrompt: $('#route-prompt'),
+  routeStreet: $('#route-street'),
+  routeOptions: $('#route-options'),
+  btnPause: $('#btn-pause'),
+  btnRecenter: $('#btn-recenter'),
   drawerToggle: $('#drawer-toggle'),
   drawer: $('#drawer'),
-  crowdToggle: $('#crowdToggle'),
+  pedToggle: $('#pedToggle'),
   height: $('#height'),
   heightOut: $('#heightOut'),
   stats: $('#stats'),
@@ -42,21 +41,15 @@ const els = {
   switchDemo: $('#switch-demo'),
   jumpForm: $('#jump-form'),
   jumpInput: $('#jump-input'),
-  stick: $('#stick'),
-  stickPuck: $('#stick-puck'),
-  dirUp: $('#dir-up'),
-  dirDown: $('#dir-down'),
-  dirLeft: $('#dir-left'),
-  dirRight: $('#dir-right'),
 };
 
 let activeViewer = null;
 let activeGame = null;
+let lastLocation = CONFIG.defaultLocation;
 let feedbackTimer = 0;
 
 function formatCoord(value, pos, neg) {
-  const dir = value >= 0 ? pos : neg;
-  return `${Math.abs(value).toFixed(4)}° ${dir}`;
+  return `${Math.abs(value).toFixed(4)}° ${value >= 0 ? pos : neg}`;
 }
 
 function setFeedback(text) {
@@ -73,7 +66,7 @@ function setFeedback(text) {
   els.hudFeedback.hidden = false;
   feedbackTimer = window.setTimeout(() => {
     els.hudFeedback.hidden = true;
-  }, 3200);
+  }, 3800);
 }
 
 function setDrawerOpen(open) {
@@ -81,8 +74,33 @@ function setDrawerOpen(open) {
   els.drawerToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function toggleDrawer() {
-  setDrawerOpen(els.drawer.hidden);
+function hideRoutePrompt() {
+  els.routePrompt.hidden = true;
+  els.routeOptions.replaceChildren();
+}
+
+function showRoutePrompt(intersection) {
+  if (!intersection?.options?.length) return;
+  els.routeStreet.textContent = intersection.label || '';
+  els.routeStreet.hidden = !intersection.label;
+  els.routeOptions.replaceChildren();
+
+  for (const opt of intersection.options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'route-btn';
+    btn.textContent = opt.label;
+    btn.addEventListener('click', () => {
+      activeGame?.chooseDirection(opt);
+    });
+    els.routeOptions.appendChild(btn);
+  }
+  els.routePrompt.hidden = false;
+}
+
+function updatePauseButton(paused) {
+  els.btnPause.textContent = paused ? 'Resume' : 'Pause';
+  els.btnPause.setAttribute('aria-pressed', paused ? 'true' : 'false');
 }
 
 function makeHudHandle() {
@@ -91,72 +109,62 @@ function makeHudHandle() {
     distance: els.hudDistance,
     height: els.height,
     heightOut: els.heightOut,
-    crowdToggle: els.crowdToggle,
+    pedToggle: els.pedToggle,
     stats: els.stats,
-    stick: els.stick,
-    stickPuck: els.stickPuck,
-    dirUp: els.dirUp,
-    dirDown: els.dirDown,
-    dirLeft: els.dirLeft,
-    dirRight: els.dirRight,
     setFeedback,
-    toggleDrawer,
+    showRoutePrompt,
+    hideRoutePrompt,
+    onIntroStart: () => { els.btnSkipIntro.hidden = false; },
+    onIntroEnd: () => { els.btnSkipIntro.hidden = true; },
+    onStateChange: () => {
+      if (activeGame) updatePauseButton(activeGame.ai.paused);
+    },
   };
 }
 
 function teardownSession() {
   setFeedback('');
+  hideRoutePrompt();
+  els.btnSkipIntro.hidden = true;
   activeGame?.dispose();
   activeGame = null;
   try { activeViewer?.remove(); } catch {}
   activeViewer = null;
+  // Ensure clean container for fresh MapillaryJS retries.
+  els.viewer.replaceChildren();
 }
 
-function showLaunchLoading(location, statusText) {
+function showLoadingScreen(location, statusText) {
   els.hud.hidden = true;
   els.launch.hidden = false;
   els.launchLocation.textContent = location.name;
-  els.launchCoords.textContent = `${formatCoord(location.lat, 'N', 'S')} · ${formatCoord(location.lng, 'E', 'W')}`;
+  els.launchCoords.textContent = location.demo
+    ? 'Offline procedural avenue · Not real-world photography'
+    : `${formatCoord(location.lat, 'N', 'S')} · ${formatCoord(location.lng, 'E', 'W')}`;
   els.launchProgress.hidden = false;
   els.launchStatus.textContent = statusText;
-  els.launchMessage.hidden = true;
   els.launchError.hidden = true;
   els.launchActions.hidden = true;
-  els.tokenForm.hidden = true;
 }
 
-function showLaunchReadyNoToken() {
-  const loc = CONFIG.defaultLocation;
-  els.hud.hidden = true;
-  els.launch.hidden = false;
-  els.launchLocation.textContent = loc.name;
-  els.launchCoords.textContent = `${formatCoord(loc.lat, 'N', 'S')} · ${formatCoord(loc.lng, 'E', 'W')}`;
-  els.launchProgress.hidden = true;
-  els.launchError.hidden = true;
-  els.launchMessage.hidden = false;
-  els.launchMessage.textContent =
-    'Explore the demo street immediately, or connect a public Mapillary client token to walk real Times Square imagery.';
-  els.launchActions.hidden = false;
-  els.btnRetry.hidden = true;
-  els.tokenForm.hidden = true;
-}
-
-function showLaunchError(message, { canRetry = true } = {}) {
+function showErrorScreen(message) {
   els.hud.hidden = true;
   els.launch.hidden = false;
   els.launchProgress.hidden = true;
-  els.launchMessage.hidden = true;
   els.launchError.hidden = false;
   els.launchError.textContent = message;
   els.launchActions.hidden = false;
-  els.btnRetry.hidden = !canRetry;
+  els.btnRetry.disabled = false;
+  els.btnDemo.disabled = false;
 }
 
-function enterGameUI(shortName) {
-  els.hudPlace.textContent = shortName;
+function enterExplorationUI(location, isDemo) {
+  els.hudPlace.textContent = location.shortName ?? location.name;
+  els.hudMode.textContent = isDemo ? 'Offline demo' : 'Live street';
   els.launch.hidden = true;
   els.hud.hidden = false;
   setDrawerOpen(false);
+  updatePauseButton(false);
 }
 
 function createRealViewer(token) {
@@ -178,59 +186,59 @@ function createRealViewer(token) {
         : TransitionMode.Default,
     );
   } catch {
-    // Keep viewer defaults if transition mode call is unavailable.
+    // Keep default transition mode if unavailable.
   }
   return viewer;
 }
 
-async function startRealLocation(location, tokenOverride = '') {
-  const token = (tokenOverride || resolveMapillaryToken(window.location.search)).trim();
-  if (!token) {
-    showLaunchReadyNoToken();
-    return;
-  }
+const startup = new StartupController({
+  onTeardown: teardownSession,
+  onLoading: (location) => showLoadingScreen(
+    location,
+    location.demo ? 'Preparing demo avenue…' : `Finding a clear view of ${location.shortName ?? location.name}…`,
+  ),
+  onStart: ({ isDemo }, location) => enterExplorationUI(location, isDemo),
+  onError: (error) => {
+    const classified = classifyMapillaryError(error);
+    showErrorScreen(classified.message);
+  },
+});
 
-  teardownSession();
-  showLaunchLoading(location, 'Searching nearby 360° street views…');
+function startRealLocation(location, { isRetry = false } = {}) {
+  lastLocation = location;
+  const token = resolveMapillaryToken(window.location.search);
+  const run = isRetry ? startup.retry.bind(startup) : startup.run.bind(startup);
 
-  try {
+  return run(location, async ({ isStale }) => {
     const match = await findBestStartImage(token, location, {
-      onProgress: (msg) => { els.launchStatus.textContent = msg; },
+      onProgress: (msg) => {
+        if (!isStale()) els.launchStatus.textContent = msg;
+      },
     });
+    if (isStale()) return { isDemo: false };
 
     els.launchStatus.textContent = match.isPano
-      ? 'Loading 360° street view…'
-      : 'Loading nearest street view…';
+      ? 'Opening 360° street view…'
+      : 'Opening street view…';
 
     const viewer = createRealViewer(token);
     activeViewer = viewer;
+
     const game = new Game(viewer, makeHudHandle(), {
       locationName: location.shortName ?? location.name,
       mode: 'mapillary',
+      token,
     });
     activeGame = game;
     await game.start(match.id);
-
-    enterGameUI(location.shortName ?? location.name);
-    if (!match.isPano) {
-      setFeedback('Using a flat photo here — no 360° panorama found nearby.');
-    }
-  } catch (error) {
-    teardownSession();
-    const classified = classifyMapillaryError(error);
-    showLaunchError(classified.message, { canRetry: classified.code !== 'NO_TOKEN' });
-  }
+    return { isDemo: false, match };
+  });
 }
 
-async function startDemoStreet() {
-  teardownSession();
-  showLaunchLoading(
-    { name: 'Demo Avenue (Offline)', lat: 0, lng: 0 },
-    'Building demo street…',
-  );
-  els.launchCoords.textContent = 'Procedural 360° street · No token required';
-
-  try {
+function startDemoStreet() {
+  const demoLoc = { name: 'Demo Avenue', shortName: 'Demo Avenue', lat: 0, lng: 0, demo: true };
+  return startup.retry(demoLoc, async ({ isStale }) => {
+    if (isStale()) return { isDemo: true };
     const viewer = new Viewer({
       container: 'viewer',
       dataProvider: new DemoProvider(),
@@ -238,56 +246,36 @@ async function startDemoStreet() {
     });
     activeViewer = viewer;
     const game = new Game(viewer, makeHudHandle(), {
-      locationName: 'Demo Street',
+      locationName: 'Demo Avenue',
       mode: 'demo',
     });
     activeGame = game;
     await game.start(DEMO_START_ID);
-    enterGameUI('Demo Street');
-  } catch (error) {
-    teardownSession();
-    showLaunchError(error?.message ?? 'Could not start the demo street.', { canRetry: false });
-  }
+    return { isDemo: true };
+  });
 }
 
-// --- Event wiring ---
-els.drawerToggle.addEventListener('click', toggleDrawer);
-els.btnDemo.addEventListener('click', () => startDemoStreet());
-els.btnRetry.addEventListener('click', () => startRealLocation(CONFIG.defaultLocation));
-
-els.btnTokenToggle.addEventListener('click', () => {
-  els.tokenForm.hidden = !els.tokenForm.hidden;
-  if (!els.tokenForm.hidden) {
-    els.tokenInput.value = resolveMapillaryToken(window.location.search);
-    els.tokenInput.focus();
-  }
+// --- UI wiring ---
+els.drawerToggle.addEventListener('click', () => setDrawerOpen(els.drawer.hidden));
+els.btnRetry.addEventListener('click', () => {
+  els.btnRetry.disabled = true;
+  startRealLocation(lastLocation, { isRetry: true });
 });
-
-els.tokenForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const token = els.tokenInput.value.trim();
-  if (!token) {
-    els.launchError.hidden = false;
-    els.launchError.textContent = 'Paste a valid public Mapillary client token (starts with MLY|).';
-    els.tokenInput.focus();
-    return;
-  }
-  savePreference(PREF_KEYS.mapillaryToken, token);
-  startRealLocation(CONFIG.defaultLocation, token);
+els.btnDemo.addEventListener('click', () => {
+  els.btnDemo.disabled = true;
+  startDemoStreet();
+});
+els.btnSkipIntro.addEventListener('click', () => activeGame?.skipIntro());
+els.btnRecenter.addEventListener('click', () => activeGame?.recenter());
+els.btnPause.addEventListener('click', () => {
+  if (!activeGame) return;
+  updatePauseButton(activeGame.togglePause());
 });
 
 els.switchTs.addEventListener('click', () => {
   setDrawerOpen(false);
-  const token = resolveMapillaryToken(window.location.search);
-  if (!token) {
-    showLaunchReadyNoToken();
-    els.tokenForm.hidden = false;
-    els.tokenInput.focus();
-    return;
-  }
-  startRealLocation(CONFIG.defaultLocation, token);
+  startRealLocation(CONFIG.defaultLocation, { isRetry: true });
 });
-
 els.switchDemo.addEventListener('click', () => {
   setDrawerOpen(false);
   startDemoStreet();
@@ -297,30 +285,27 @@ els.jumpForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const coords = parseLatLng(els.jumpInput.value);
   if (!coords) {
-    setFeedback('Enter latitude, longitude (for example: 40.7574, -73.9856).');
-    return;
-  }
-  const token = resolveMapillaryToken(window.location.search);
-  if (!token) {
-    setFeedback('Connect a Mapillary client token first to jump to real coordinates.');
+    setFeedback('Enter latitude, longitude (e.g. 40.7574, -73.9856).');
     return;
   }
   setDrawerOpen(false);
-  startRealLocation(
-    {
-      name: `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`,
-      shortName: `${formatCoord(coords.lat, 'N', 'S')}, ${formatCoord(coords.lng, 'E', 'W')}`,
-      lat: coords.lat,
-      lng: coords.lng,
-    },
-    token,
-  );
+  startRealLocation({
+    name: `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`,
+    shortName: `${formatCoord(coords.lat, 'N', 'S')}, ${formatCoord(coords.lng, 'E', 'W')}`,
+    lat: coords.lat,
+    lng: coords.lng,
+  }, { isRetry: true });
 });
 
-// --- Automatic launch sequence ---
-const initialToken = resolveMapillaryToken(window.location.search);
-if (initialToken) {
-  startRealLocation(CONFIG.defaultLocation, initialToken);
-} else {
-  showLaunchReadyNoToken();
-}
+window.addEventListener('keydown', (e) => {
+  if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+  if (e.key === 'h' || e.key === 'H') {
+    setDrawerOpen(els.drawer.hidden);
+  } else if (e.code === 'Space' && !els.hud.hidden && activeGame) {
+    e.preventDefault();
+    updatePauseButton(activeGame.togglePause());
+  }
+});
+
+// --- Automatic launch using the owner's configured public Mapillary token ---
+startRealLocation(CONFIG.defaultLocation);

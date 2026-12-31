@@ -4,7 +4,7 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node --check server.js",
-    "lint": "node --check server.js && node --check src/config.js && node --check src/main.js && node --check src/game.js && node --check src/navigation.js && node --check src/controls.js && node --check src/character.js && node --check src/geo.js && node --check src/imagery.js && node --check src/npc.js && node --check src/person.js && node --check src/quality.js && node --check src/world-layer.js && node --check src/demo-pano.js && node --check src/demo-provider.js",
+    "lint": "node --check server.js && node --check src/config.js && node --check src/main.js && node --check src/game.js && node --check src/navigation.js && node --check src/character.js && node --check src/cinematic.js && node --check src/physics.js && node --check src/walker-ai.js && node --check src/roads.js && node --check src/pedestrians.js && node --check src/startup.js && node --check src/geo.js && node --check src/imagery.js && node --check src/person.js && node --check src/quality.js && node --check src/world-layer.js && node --check src/demo-pano.js && node --check src/demo-provider.js",
     "test": "node --test"
   },
   "dependencies": {

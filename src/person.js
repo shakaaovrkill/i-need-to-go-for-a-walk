@@ -1,23 +1,20 @@
-// Stylized articulated human character with skeletal hierarchy, PBR materials,
-// soft contact shadow, appearance customisation, and AnimationMixer Idle/Walk blending.
-// Coordinates: metres, x = east, y = north, z = up. Character faces +y (north).
-// Designed so every shoe sole sits flush at z = 0.00 m.
+// Single hero companion character (all NPC generation removed).
+// Stylized articulated human (~1.75 m adult proportions), procedural woven fabric
+// textures, layered ground contact shadow, and THREE.AnimationMixer with:
+//   - Idle (relaxed breathing & weight shift)
+//   - Walk (distance-synchronised gait cycle -> zero foot sliding!)
+//   - LookAround (subtle city-taking-in head & shoulder glance)
+//   - Wave (warm acknowledgement nod / brief wave at intersections or close passes)
+//
+// Coordinates: metres, +x = East, +y = North, +z = Up. Faces +y (North).
+// Shoe soles rest flush at z = 0.00 m.
 import * as THREE from 'three';
 
-export const SHIRTS = [
-  0xc84b44, // brick crimson
-  0x2e6ca4, // denim slate blue
-  0x3c7a57, // forest sage
-  0xd4943a, // warm ochre
-  0x6b4f8c, // muted plum
-  0xdcdad4, // stone cream
-  0x282c34, // charcoal
-  0x247f82, // deep teal
-];
-export const PANTS = [0x243044, 0x32343a, 0x5c4c3a, 0x1e252e, 0x454e45];
+export const SHIRTS = [0xb8523d, 0x2e5b88, 0x3b6e52, 0x6e5082, 0x2c323b];
+export const PANTS = [0x232d3d, 0x31343a, 0x524538, 0x1f252c];
 export const SKINS = [0xf2ccb0, 0xdeb08a, 0xc08558, 0x92603d, 0x613e28];
-export const HAIR_COLORS = [0x1f1916, 0x3b2a1e, 0x6b4b2d, 0xa87d45, 0x4a4a4d, 0x7b3326];
-export const SHOE_COLORS = [0x2a2d32, 0x464a52, 0x6a4e3a, 0x2b3e52, 0x8d887f];
+export const HAIR_COLORS = [0x211a16, 0x3d2c20, 0x6b4c2f, 0xa27844, 0x4b4b4e];
+export const SHOE_COLORS = [0x2a2d33, 0x5c4230, 0x303b48, 0x827d75];
 export const HAIR_STYLES = ['short', 'fade', 'bob', 'bun', 'cap', 'beanie'];
 export const TOP_STYLES = ['jacket', 'hoodie', 'tshirt'];
 
@@ -25,16 +22,15 @@ export const PLAYER_LOOK = {
   skin: SKINS[1],
   hair: HAIR_COLORS[0],
   hairStyle: 'short',
-  top: 0xc2483f,
+  top: 0xb95a3d, // warm urban field-jacket terracotta-ochre
   topStyle: 'jacket',
-  bottom: 0x212c3f,
-  shoes: 0x2b2e34,
+  bottom: 0x222c3c, // dark indigo selvedge denim
+  shoes: 0x2c2f36,
   accessory: 'backpack',
-  accessoryColor: 0x2f3b38,
-  heightScale: 1.0,
+  accessoryColor: 0x33403b, // muted olive-charcoal commuter pack
+  heightScale: 1.0, // ~1.75 m total height
 };
 
-// Prebuilt soft radial contact shadow texture (zero external image files).
 function createContactShadowTexture() {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -42,9 +38,9 @@ function createContactShadowTexture() {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   const g = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  g.addColorStop(0.0, 'rgba(0, 0, 0, 0.56)');
-  g.addColorStop(0.35, 'rgba(0, 0, 0, 0.34)');
-  g.addColorStop(0.7, 'rgba(0, 0, 0, 0.12)');
+  g.addColorStop(0.0, 'rgba(0, 0, 0, 0.54)');
+  g.addColorStop(0.35, 'rgba(0, 0, 0, 0.30)');
+  g.addColorStop(0.7, 'rgba(0, 0, 0, 0.10)');
   g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
@@ -53,29 +49,60 @@ function createContactShadowTexture() {
   return tex;
 }
 
-// Rotate default Three.js Y-up CylinderGeometry to Z-up with optional pivot offset.
-function zCyl(rTop, rBot, h, segs = 12, tz = 0) {
+// Subtle procedural woven cloth texture so clothes read as fabric, not flat plastic.
+function createFabricTexture(hexColor, weaveStrength = 0.07) {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const base = new THREE.Color(hexColor);
+  const r = Math.round(base.r * 255);
+  const g = Math.round(base.g * 255);
+  const b = Math.round(base.b * 255);
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 2) {
+    for (let x = 0; x < size; x += 2) {
+      const checker = ((x + y) / 2) % 2 === 0 ? 1 : -1;
+      const noise = (Math.sin(x * 12.9 + y * 78.2) * 43758.5) % 1;
+      const delta = (checker * 0.5 + (noise - 0.5) * 0.8) * 255 * weaveStrength;
+      const cr = Math.max(0, Math.min(255, Math.round(r + delta)));
+      const cg = Math.max(0, Math.min(255, Math.round(g + delta)));
+      const cb = Math.max(0, Math.min(255, Math.round(b + delta)));
+      ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function zCyl(rTop, rBot, h, segs = 14, tz = 0) {
   const g = new THREE.CylinderGeometry(rTop, rBot, h, segs, 1);
   g.rotateX(Math.PI / 2);
   if (tz) g.translate(0, 0, tz);
   return g;
 }
 
-// Rounded capsule-like profile for torso / shoes / limbs.
 function createTorsoGeo() {
-  // Lathe in XY then rotate to Z-up; slightly flattened front-to-back after creation.
   const pts = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.145, 0.01),
-    new THREE.Vector2(0.155, 0.08),
-    new THREE.Vector2(0.142, 0.22),
-    new THREE.Vector2(0.175, 0.38),
-    new THREE.Vector2(0.195, 0.45),
-    new THREE.Vector2(0.155, 0.50),
-    new THREE.Vector2(0.075, 0.51),
-    new THREE.Vector2(0.0, 0.51),
+    new THREE.Vector2(0.146, 0.01),
+    new THREE.Vector2(0.156, 0.08),
+    new THREE.Vector2(0.144, 0.22),
+    new THREE.Vector2(0.178, 0.39),
+    new THREE.Vector2(0.200, 0.455),
+    new THREE.Vector2(0.160, 0.505),
+    new THREE.Vector2(0.076, 0.515),
+    new THREE.Vector2(0.0, 0.515),
   ];
-  const g = new THREE.LatheGeometry(pts, 18);
+  const g = new THREE.LatheGeometry(pts, 20);
   g.rotateX(Math.PI / 2);
   g.scale(1.08, 0.66, 1.0);
   g.computeVertexNormals();
@@ -83,61 +110,67 @@ function createTorsoGeo() {
 }
 
 function createShoeGeo() {
-  const g = new THREE.BoxGeometry(0.105, 0.235, 0.068, 2, 2, 2);
-  // Softly round toe vertices
+  const g = new THREE.BoxGeometry(0.106, 0.242, 0.070, 3, 3, 2);
   const pos = g.attributes.position;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
     if (y > 0.04) {
-      pos.setX(i, x * 0.84);
-      if (z > 0) pos.setZ(i, z * 0.72);
+      pos.setX(i, x * 0.82);
+      if (z > 0) pos.setZ(i, z * 0.68);
     }
-    if (z > 0 && y < -0.05) pos.setZ(i, z * 0.92);
+    if (z > 0 && y < -0.05) pos.setZ(i, z * 0.90);
   }
   g.computeVertexNormals();
   return g;
 }
 
-// Shared geometries across all characters (low memory & fast draw calls).
 const GEO = {
-  shadowCore: new THREE.PlaneGeometry(0.86, 0.86),
-  shadowCast: new THREE.PlaneGeometry(0.68, 1.35),
-  pelvis: new THREE.SphereGeometry(0.145, 14, 10).scale(1.12, 0.78, 0.72),
-  belt: zCyl(0.152, 0.152, 0.04, 16).scale(1.08, 0.72, 1.0),
+  shadowCore: new THREE.PlaneGeometry(0.92, 0.92),
+  shadowCast: new THREE.PlaneGeometry(0.74, 1.48),
+  pelvis: new THREE.SphereGeometry(0.148, 16, 12).scale(1.12, 0.78, 0.72),
+  belt: zCyl(0.154, 0.154, 0.042, 18).scale(1.08, 0.72, 1.0),
+  beltBuckle: new THREE.BoxGeometry(0.045, 0.018, 0.036),
   torso: createTorsoGeo(),
-  collar: zCyl(0.078, 0.095, 0.055, 14).scale(1.05, 0.95, 1.0),
-  hood: new THREE.SphereGeometry(0.125, 12, 8).scale(1.12, 0.9, 0.78),
-  zipper: new THREE.BoxGeometry(0.018, 0.018, 0.44),
-  neck: zCyl(0.052, 0.06, 0.095, 12, 0.04),
-  head: new THREE.SphereGeometry(0.118, 18, 14).scale(0.88, 0.97, 1.12),
-  ear: new THREE.SphereGeometry(0.022, 8, 8).scale(0.55, 0.8, 1.1),
-  nose: new THREE.SphereGeometry(0.018, 8, 8).scale(0.85, 1.35, 1.0),
-  eye: new THREE.SphereGeometry(0.012, 8, 8),
-  brow: new THREE.BoxGeometry(0.028, 0.008, 0.007),
-  hairShort: new THREE.SphereGeometry(0.126, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6).scale(0.9, 1.0, 1.14),
-  hairFadeTop: zCyl(0.088, 0.095, 0.048, 14, 0.02),
-  hairBob: new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.78).scale(0.94, 1.02, 1.16),
-  hairBun: new THREE.SphereGeometry(0.058, 12, 10),
-  capCrown: new THREE.SphereGeometry(0.126, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.92, 1.02, 1.1),
-  capBrim: new THREE.BoxGeometry(0.145, 0.095, 0.014),
-  beanie: new THREE.SphereGeometry(0.128, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62).scale(0.92, 1.02, 1.15),
-  beanieRim: zCyl(0.114, 0.116, 0.042, 16).scale(0.94, 1.04, 1.0),
-  thigh: zCyl(0.082, 0.062, 0.43, 12, -0.215),
-  kneeJoint: new THREE.SphereGeometry(0.061, 10, 8),
-  calf: zCyl(0.061, 0.046, 0.375, 12, -0.1875),
-  ankle: new THREE.SphereGeometry(0.045, 8, 8),
+  collar: zCyl(0.080, 0.098, 0.058, 16).scale(1.05, 0.95, 1.0),
+  lapel: new THREE.BoxGeometry(0.042, 0.022, 0.18),
+  hood: new THREE.SphereGeometry(0.128, 14, 10).scale(1.14, 0.92, 0.78),
+  zipper: new THREE.BoxGeometry(0.018, 0.018, 0.45),
+  pocketFlap: new THREE.BoxGeometry(0.082, 0.018, 0.042),
+  neck: zCyl(0.052, 0.062, 0.098, 14, 0.042),
+  head: new THREE.SphereGeometry(0.118, 22, 16).scale(0.88, 0.97, 1.12),
+  ear: new THREE.SphereGeometry(0.022, 10, 8).scale(0.55, 0.8, 1.1),
+  nose: new THREE.SphereGeometry(0.018, 10, 8).scale(0.85, 1.38, 1.0),
+  eye: new THREE.SphereGeometry(0.012, 10, 8),
+  brow: new THREE.BoxGeometry(0.029, 0.008, 0.007),
+  hairShort: new THREE.SphereGeometry(0.127, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.61).scale(0.90, 1.01, 1.14),
+  hairFadeTop: zCyl(0.089, 0.096, 0.048, 16, 0.02),
+  hairBob: new THREE.SphereGeometry(0.133, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.78).scale(0.94, 1.02, 1.16),
+  hairBun: new THREE.SphereGeometry(0.058, 14, 10),
+  capCrown: new THREE.SphereGeometry(0.126, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.92, 1.02, 1.1),
+  capBrim: new THREE.BoxGeometry(0.145, 0.096, 0.014),
+  beanie: new THREE.SphereGeometry(0.129, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62).scale(0.92, 1.02, 1.15),
+  beanieRim: zCyl(0.115, 0.117, 0.044, 18).scale(0.94, 1.04, 1.0),
+  thigh: zCyl(0.084, 0.063, 0.435, 14, -0.2175),
+  kneeJoint: new THREE.SphereGeometry(0.062, 12, 10),
+  calf: zCyl(0.062, 0.046, 0.378, 14, -0.189),
+  ankle: new THREE.SphereGeometry(0.046, 10, 8),
   shoeUpper: createShoeGeo(),
-  shoeSole: new THREE.BoxGeometry(0.112, 0.244, 0.026),
-  shoulderJoint: new THREE.SphereGeometry(0.064, 10, 8),
-  upperArm: zCyl(0.056, 0.045, 0.275, 10, -0.1375),
-  elbowJoint: new THREE.SphereGeometry(0.044, 8, 8),
-  forearm: zCyl(0.043, 0.036, 0.255, 10, -0.1275),
-  hand: new THREE.SphereGeometry(0.039, 10, 8).scale(0.88, 1.05, 1.25),
-  backpackBody: new THREE.BoxGeometry(0.28, 0.13, 0.38, 2, 2, 2),
-  backpackPocket: new THREE.BoxGeometry(0.22, 0.055, 0.17),
-  backpackStrap: new THREE.BoxGeometry(0.038, 0.022, 0.38),
+  shoeSole: new THREE.BoxGeometry(0.114, 0.250, 0.026),
+  heelBump: new THREE.BoxGeometry(0.098, 0.042, 0.044),
+  shoulderJoint: new THREE.SphereGeometry(0.066, 12, 10),
+  upperArm: zCyl(0.058, 0.046, 0.278, 12, -0.139),
+  elbowJoint: new THREE.SphereGeometry(0.045, 10, 8),
+  forearm: zCyl(0.044, 0.036, 0.258, 12, -0.129),
+  cuff: zCyl(0.041, 0.039, 0.032, 12),
+  watch: zCyl(0.040, 0.040, 0.018, 12),
+  hand: new THREE.SphereGeometry(0.039, 12, 10).scale(0.88, 1.05, 1.26),
+  backpackBody: new THREE.BoxGeometry(0.29, 0.135, 0.39, 2, 2, 2),
+  backpackPocket: new THREE.BoxGeometry(0.23, 0.055, 0.17),
+  backpackLoop: zCyl(0.035, 0.035, 0.022, 10),
+  backpackStrap: new THREE.BoxGeometry(0.040, 0.022, 0.385),
+  buckle: new THREE.BoxGeometry(0.044, 0.026, 0.026),
   crossbodyBag: new THREE.BoxGeometry(0.08, 0.18, 0.14),
   crossbodyStrap: new THREE.BoxGeometry(0.024, 0.21, 0.56),
 };
@@ -148,18 +181,15 @@ function getShadowTexture() {
   return shadowTexture;
 }
 
-// Helper to build PBR material with subtle roughness/metalness differentiation.
-function makeMat(color, { roughness = 0.82, metalness = 0.02 } = {}) {
+function makeMat(color, { roughness = 0.82, metalness = 0.02, map = null } = {}) {
   return new THREE.MeshStandardMaterial({
-    color,
+    color: map ? 0xffffff : color,
+    map,
     roughness,
     metalness,
-    transparent: false,
-    opacity: 1,
   });
 }
 
-// Build shared AnimationClips (Idle + Walk) bound to our named bone groups.
 let cachedClips = null;
 
 export function getCharacterClips() {
@@ -177,151 +207,149 @@ export function getCharacterClips() {
     return new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, values);
   };
 
-  // --- Idle clip (2.8 s subtle breathing & weight shift) ---
-  const idleTimes = [0, 0.7, 1.4, 2.1, 2.8];
-  const idleClip = new THREE.AnimationClip('Idle', 2.8, [
-    new THREE.NumberKeyframeTrack('hips.position[z]', idleTimes, [0.89, 0.895, 0.89, 0.887, 0.89]),
-    new THREE.NumberKeyframeTrack('hips.position[x]', idleTimes, [0, 0.008, 0, -0.008, 0]),
-    quatTrack('spine', idleTimes, [
-      [0.01, 0, 0], [-0.015, 0.01, 0.01], [0.01, 0, 0], [-0.01, -0.01, -0.01], [0.01, 0, 0],
+  // --- Idle (breathing + natural weight shift) ---
+  const it = [0, 0.8, 1.6, 2.4, 3.2];
+  const idleClip = new THREE.AnimationClip('Idle', 3.2, [
+    new THREE.NumberKeyframeTrack('hips.position[z]', it, [0.90, 0.906, 0.90, 0.896, 0.90]),
+    new THREE.NumberKeyframeTrack('hips.position[x]', it, [0, 0.01, 0, -0.01, 0]),
+    quatTrack('spine', it, [
+      [0.01, 0, 0], [-0.016, 0.01, 0.01], [0.01, 0, 0], [-0.012, -0.01, -0.01], [0.01, 0, 0],
     ]),
-    quatTrack('head', idleTimes, [
-      [0.0, 0, 0], [0.02, 0, -0.05], [0.01, 0, 0.02], [-0.015, 0, 0.06], [0.0, 0, 0],
+    quatTrack('head', it, [
+      [0, 0, 0], [0.02, 0, -0.06], [0.01, 0, 0.02], [-0.015, 0, 0.07], [0, 0, 0],
     ]),
-    quatTrack('armL', idleTimes, [
-      [0.04, 0.06, 0], [0.06, 0.05, 0], [0.03, 0.06, 0], [0.05, 0.07, 0], [0.04, 0.06, 0],
+    quatTrack('armL', it, [
+      [0.04, 0.07, 0], [0.06, 0.06, 0], [0.03, 0.07, 0], [0.05, 0.08, 0], [0.04, 0.07, 0],
     ]),
-    quatTrack('armR', idleTimes, [
-      [0.03, -0.06, 0], [0.05, -0.07, 0], [0.04, -0.06, 0], [0.06, -0.05, 0], [0.03, -0.06, 0],
+    quatTrack('armR', it, [
+      [0.03, -0.07, 0], [0.05, -0.08, 0], [0.04, -0.07, 0], [0.06, -0.06, 0], [0.03, -0.07, 0],
     ]),
-    quatTrack('elbowL', idleTimes, [
-      [0.18, 0, 0], [0.22, 0, 0], [0.18, 0, 0], [0.20, 0, 0], [0.18, 0, 0],
-    ]),
-    quatTrack('elbowR', idleTimes, [
-      [0.20, 0, 0], [0.18, 0, 0], [0.22, 0, 0], [0.19, 0, 0], [0.20, 0, 0],
-    ]),
-    quatTrack('legL', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    quatTrack('legR', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    quatTrack('kneeL', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    quatTrack('kneeR', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('elbowL', it, [[0.18, 0, 0], [0.22, 0, 0], [0.18, 0, 0], [0.21, 0, 0], [0.18, 0, 0]]),
+    quatTrack('elbowR', it, [[0.20, 0, 0], [0.18, 0, 0], [0.22, 0, 0], [0.19, 0, 0], [0.20, 0, 0]]),
+    quatTrack('legL', it, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('legR', it, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('kneeL', it, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    quatTrack('kneeR', it, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
   ]);
 
-  // --- Walk clip (1.0 s full stride cycle: natural knees, ankles, counter-twist & bounce) ---
-  // Remember Z-up: +X tilts leg/arm FORWARD, -X bends knee BACKWARD, +X bends elbow FORWARD.
+  // --- Walk (1.0 normalised cycle -> scrubbed directly from WalkerPhysics.stridePhase!) ---
   const wt = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0];
   const walkClip = new THREE.AnimationClip('Walk', 1.0, [
-    // Double bounce per cycle (lowest at double-support, highest at passing pose)
     new THREE.NumberKeyframeTrack('hips.position[z]', wt, [
-      0.865, 0.882, 0.912, 0.892, 0.865, 0.882, 0.912, 0.892, 0.865,
+      0.875, 0.892, 0.916, 0.898, 0.875, 0.892, 0.916, 0.898, 0.875,
     ]),
     new THREE.NumberKeyframeTrack('hips.position[x]', wt, [
-      0.012, 0.018, 0.012, 0, -0.012, -0.018, -0.012, 0, 0.012,
+      0.012, 0.019, 0.012, 0, -0.012, -0.019, -0.012, 0, 0.012,
     ]),
     quatTrack('hips', wt, [
-      [0, 0, 0.08], [0, 0.02, 0.05], [0, 0.03, 0], [0, 0.02, -0.05],
-      [0, 0, -0.08], [0, -0.02, -0.05], [0, -0.03, 0], [0, -0.02, 0.05], [0, 0, 0.08],
+      [0, 0, 0.075], [0, 0.02, 0.045], [0, 0.03, 0], [0, 0.02, -0.045],
+      [0, 0, -0.075], [0, -0.02, -0.045], [0, -0.03, 0], [0, -0.02, 0.045], [0, 0, 0.075],
     ]),
-    // Torso counter-rotation + slight forward walking lean
     quatTrack('spine', wt, [
-      [0.05, 0, -0.11], [0.045, -0.015, -0.07], [0.055, -0.02, 0], [0.045, -0.015, 0.07],
-      [0.05, 0, 0.11], [0.045, 0.015, 0.07], [0.055, 0.02, 0], [0.045, 0.015, -0.07], [0.05, 0, -0.11],
+      [0.045, 0, -0.105], [0.04, -0.015, -0.065], [0.05, -0.02, 0], [0.04, -0.015, 0.065],
+      [0.045, 0, 0.105], [0.04, 0.015, 0.065], [0.05, 0.02, 0], [0.04, 0.015, -0.065], [0.045, 0, -0.105],
     ]),
     quatTrack('head', wt, [
-      [-0.03, 0, 0.03], [-0.02, 0, 0.02], [-0.035, 0, 0], [-0.02, 0, -0.02],
-      [-0.03, 0, -0.03], [-0.02, 0, -0.02], [-0.035, 0, 0], [-0.02, 0, 0.02], [-0.03, 0, 0.03],
+      [-0.025, 0, 0.03], [-0.015, 0, 0.02], [-0.03, 0, 0], [-0.015, 0, -0.02],
+      [-0.025, 0, -0.03], [-0.015, 0, -0.02], [-0.03, 0, 0], [-0.015, 0, 0.02], [-0.025, 0, 0.03],
     ]),
-    // Left leg: heel strike -> stance -> push-off -> swing forward
     quatTrack('legL', wt, [
-      [0.44, 0, 0], [0.22, 0, 0], [-0.08, 0, 0], [-0.36, 0, 0],
-      [-0.42, 0, 0], [-0.14, 0, 0], [0.28, 0, 0], [0.50, 0, 0], [0.44, 0, 0],
+      [0.42, 0, 0], [0.20, 0, 0], [-0.08, 0, 0], [-0.34, 0, 0],
+      [-0.40, 0, 0], [-0.14, 0, 0], [0.26, 0, 0], [0.46, 0, 0], [0.42, 0, 0],
     ]),
     quatTrack('kneeL', wt, [
-      [-0.08, 0, 0], [-0.22, 0, 0], [-0.08, 0, 0], [-0.18, 0, 0],
-      [-0.46, 0, 0], [-0.88, 0, 0], [-0.62, 0, 0], [-0.24, 0, 0], [-0.08, 0, 0],
+      [-0.06, 0, 0], [-0.20, 0, 0], [-0.06, 0, 0], [-0.18, 0, 0],
+      [-0.44, 0, 0], [-0.82, 0, 0], [-0.58, 0, 0], [-0.22, 0, 0], [-0.06, 0, 0],
     ]),
     quatTrack('ankleL', wt, [
-      [0.14, 0, 0], [-0.04, 0, 0], [-0.08, 0, 0], [-0.24, 0, 0],
-      [-0.30, 0, 0], [0.04, 0, 0], [0.16, 0, 0], [0.18, 0, 0], [0.14, 0, 0],
+      [0.14, 0, 0], [-0.03, 0, 0], [-0.08, 0, 0], [-0.22, 0, 0],
+      [-0.28, 0, 0], [0.04, 0, 0], [0.16, 0, 0], [0.18, 0, 0], [0.14, 0, 0],
     ]),
-    // Right leg (offset by 0.5 s)
     quatTrack('legR', wt, [
-      [-0.42, 0, 0], [-0.14, 0, 0], [0.28, 0, 0], [0.50, 0, 0],
-      [0.44, 0, 0], [0.22, 0, 0], [-0.08, 0, 0], [-0.36, 0, 0], [-0.42, 0, 0],
+      [-0.40, 0, 0], [-0.14, 0, 0], [0.26, 0, 0], [0.46, 0, 0],
+      [0.42, 0, 0], [0.20, 0, 0], [-0.08, 0, 0], [-0.34, 0, 0], [-0.40, 0, 0],
     ]),
     quatTrack('kneeR', wt, [
-      [-0.46, 0, 0], [-0.88, 0, 0], [-0.62, 0, 0], [-0.24, 0, 0],
-      [-0.08, 0, 0], [-0.22, 0, 0], [-0.08, 0, 0], [-0.18, 0, 0], [-0.46, 0, 0],
+      [-0.44, 0, 0], [-0.82, 0, 0], [-0.58, 0, 0], [-0.22, 0, 0],
+      [-0.06, 0, 0], [-0.20, 0, 0], [-0.06, 0, 0], [-0.18, 0, 0], [-0.44, 0, 0],
     ]),
     quatTrack('ankleR', wt, [
-      [-0.30, 0, 0], [0.04, 0, 0], [0.16, 0, 0], [0.18, 0, 0],
-      [0.14, 0, 0], [-0.04, 0, 0], [-0.08, 0, 0], [-0.24, 0, 0], [-0.30, 0, 0],
+      [-0.28, 0, 0], [0.04, 0, 0], [0.16, 0, 0], [0.18, 0, 0],
+      [0.14, 0, 0], [-0.03, 0, 0], [-0.08, 0, 0], [-0.22, 0, 0], [-0.28, 0, 0],
     ]),
-    // Arms swing opposite the legs with natural bent elbows
     quatTrack('armL', wt, [
-      [-0.36, 0.08, 0], [-0.20, 0.07, 0], [0.05, 0.06, 0], [0.28, 0.07, 0],
-      [0.38, 0.08, 0], [0.22, 0.07, 0], [-0.04, 0.06, 0], [-0.28, 0.07, 0], [-0.36, 0.08, 0],
+      [-0.34, 0.08, 0], [-0.18, 0.07, 0], [0.04, 0.06, 0], [0.26, 0.07, 0],
+      [0.36, 0.08, 0], [0.20, 0.07, 0], [-0.04, 0.06, 0], [-0.26, 0.07, 0], [-0.34, 0.08, 0],
     ]),
     quatTrack('elbowL', wt, [
-      [0.26, 0, 0], [0.34, 0, 0], [0.46, 0, 0], [0.58, 0, 0],
-      [0.64, 0, 0], [0.54, 0, 0], [0.40, 0, 0], [0.30, 0, 0], [0.26, 0, 0],
+      [0.24, 0, 0], [0.32, 0, 0], [0.44, 0, 0], [0.56, 0, 0],
+      [0.62, 0, 0], [0.52, 0, 0], [0.38, 0, 0], [0.28, 0, 0], [0.24, 0, 0],
     ]),
     quatTrack('armR', wt, [
-      [0.38, -0.08, 0], [0.22, -0.07, 0], [-0.04, -0.06, 0], [-0.28, -0.07, 0],
-      [-0.36, -0.08, 0], [-0.20, -0.07, 0], [0.05, -0.06, 0], [0.28, -0.07, 0], [0.38, -0.08, 0],
+      [0.36, -0.08, 0], [0.20, -0.07, 0], [-0.04, -0.06, 0], [-0.26, -0.07, 0],
+      [-0.34, -0.08, 0], [-0.18, -0.07, 0], [0.04, -0.06, 0], [0.26, -0.07, 0], [0.36, -0.08, 0],
     ]),
     quatTrack('elbowR', wt, [
-      [0.64, 0, 0], [0.54, 0, 0], [0.40, 0, 0], [0.30, 0, 0],
-      [0.26, 0, 0], [0.34, 0, 0], [0.46, 0, 0], [0.58, 0, 0], [0.64, 0, 0],
+      [0.62, 0, 0], [0.52, 0, 0], [0.38, 0, 0], [0.28, 0, 0],
+      [0.24, 0, 0], [0.32, 0, 0], [0.44, 0, 0], [0.56, 0, 0], [0.62, 0, 0],
     ]),
   ]);
 
-  cachedClips = { idle: idleClip, walk: walkClip };
+  // --- LookAround (gentle head turn taking in the street scenery) ---
+  const lt = [0, 0.7, 1.4, 2.2, 2.8];
+  const lookClip = new THREE.AnimationClip('LookAround', 2.8, [
+    quatTrack('head', lt, [
+      [0, 0, 0], [0.16, 0, -0.44], [0.22, 0, -0.18], [0.12, 0, 0.36], [0, 0, 0],
+    ]),
+  ]);
+
+  // --- Wave / Nod (brief warm gesture at intersections or close pedestrian passes) ---
+  const vt = [0, 0.35, 0.65, 0.95, 1.35];
+  const waveClip = new THREE.AnimationClip('Wave', 1.35, [
+    quatTrack('head', vt, [
+      [0, 0, 0], [-0.16, 0, 0.04], [0.06, 0, -0.03], [-0.10, 0, 0], [0, 0, 0],
+    ]),
+    quatTrack('armR', vt, [
+      [0.05, -0.08, 0], [1.45, -0.35, -0.15], [1.55, -0.42, -0.25], [1.40, -0.30, -0.12], [0.05, -0.08, 0],
+    ]),
+    quatTrack('elbowR', vt, [
+      [0.20, 0, 0], [0.95, 0, 0], [0.68, 0, 0], [0.92, 0, 0], [0.20, 0, 0],
+    ]),
+  ]);
+
+  cachedClips = { idle: idleClip, walk: walkClip, look: lookClip, wave: waveClip };
   return cachedClips;
 }
 
-/**
- * Build a stylized, articulated human character with AnimationMixer Idle/Walk blending.
- * Supports full appearance customization (skin, hair, hairStyle, top, topStyle, bottom,
- * shoes, accessory, accessoryColor, heightScale).
- */
 export function buildPerson(rawLook = {}) {
-  const look = {
-    skin: rawLook.skin ?? SKINS[1],
-    hair: rawLook.hair ?? HAIR_COLORS[0],
-    hairStyle: rawLook.hairStyle ?? 'short',
-    top: rawLook.top ?? rawLook.shirt ?? SHIRTS[0],
-    topStyle: rawLook.topStyle ?? 'jacket',
-    bottom: rawLook.bottom ?? rawLook.pants ?? PANTS[0],
-    shoes: rawLook.shoes ?? SHOE_COLORS[0],
-    accessory: rawLook.accessory ?? 'none',
-    accessoryColor: rawLook.accessoryColor ?? 0x353b42,
-    heightScale: rawLook.heightScale ?? 1.0,
-  };
-
+  const look = { ...PLAYER_LOOK, ...rawLook };
   const root = new THREE.Group();
-  root.name = 'person';
+  root.name = 'companion';
 
-  // Per-character materials (enables smooth individual opacity fading for NPCs)
-  const skinMat = makeMat(look.skin, { roughness: 0.62, metalness: 0.0 });
-  const topMat = makeMat(look.top, { roughness: 0.86, metalness: 0.02 });
-  const topAccentMat = makeMat(new THREE.Color(look.top).multiplyScalar(0.76).getHex(), { roughness: 0.82, metalness: 0.05 });
-  const bottomMat = makeMat(look.bottom, { roughness: 0.88, metalness: 0.01 });
-  const hairMat = makeMat(look.hair, { roughness: 0.56, metalness: 0.04 });
-  const shoeMat = makeMat(look.shoes, { roughness: 0.72, metalness: 0.05 });
-  const soleMat = makeMat(0xdfddd6, { roughness: 0.92, metalness: 0.0 });
-  const beltMat = makeMat(0x25211e, { roughness: 0.45, metalness: 0.25 });
-  const eyeMat = makeMat(0x1b1918, { roughness: 0.25, metalness: 0.1 });
-  const metalMat = makeMat(0x9ca4ad, { roughness: 0.32, metalness: 0.8 });
-  const accMat = makeMat(look.accessoryColor, { roughness: 0.78, metalness: 0.06 });
+  const topTex = createFabricTexture(look.top, 0.065);
+  const bottomTex = createFabricTexture(look.bottom, 0.08);
+  const textures = [topTex, bottomTex];
 
-  const characterMaterials = [
+  const skinMat = makeMat(look.skin, { roughness: 0.60, metalness: 0.0 });
+  const topMat = makeMat(look.top, { roughness: 0.86, metalness: 0.02, map: topTex });
+  const topAccentMat = makeMat(new THREE.Color(look.top).multiplyScalar(0.76).getHex(), { roughness: 0.82, metalness: 0.04 });
+  const bottomMat = makeMat(look.bottom, { roughness: 0.88, metalness: 0.02, map: bottomTex });
+  const hairMat = makeMat(look.hair, { roughness: 0.54, metalness: 0.05 });
+  const shoeMat = makeMat(look.shoes, { roughness: 0.70, metalness: 0.06 });
+  const soleMat = makeMat(0xdfddd5, { roughness: 0.92, metalness: 0.0 });
+  const beltMat = makeMat(0x26201c, { roughness: 0.45, metalness: 0.20 });
+  const eyeMat = makeMat(0x1b1918, { roughness: 0.22, metalness: 0.12 });
+  const metalMat = makeMat(0xb2bac2, { roughness: 0.30, metalness: 0.82 });
+  const accMat = makeMat(look.accessoryColor, { roughness: 0.76, metalness: 0.06 });
+
+  const materials = [
     skinMat, topMat, topAccentMat, bottomMat, hairMat, shoeMat, soleMat, beltMat, eyeMat, metalMat, accMat,
   ];
 
-  // Layered ground contact shadows (ambient core + directional offset shadow)
+  // Layered ground contact shadows
   const shadowTex = getShadowTexture();
   const shadowCoreMat = new THREE.MeshBasicMaterial({
-    map: shadowTex, transparent: true, opacity: 0.58, depthWrite: false,
+    map: shadowTex, transparent: true, opacity: 0.56, depthWrite: false,
   });
   const shadowCore = new THREE.Mesh(GEO.shadowCore, shadowCoreMat);
   shadowCore.position.set(0, 0, 0.018);
@@ -332,20 +360,19 @@ export function buildPerson(rawLook = {}) {
     map: shadowTex, transparent: true, opacity: 0.28, depthWrite: false,
   });
   const shadowCast = new THREE.Mesh(GEO.shadowCast, shadowCastMat);
-  shadowCast.position.set(-0.22, 0.34, 0.016);
-  shadowCast.rotation.z = 0.55;
+  shadowCast.position.set(-0.22, 0.36, 0.015);
+  shadowCast.rotation.z = 0.52;
   shadowCast.renderOrder = -3;
   root.add(shadowCast);
 
-  // Scaled rig root so feet always stay anchored at z = 0
   const rig = new THREE.Group();
   rig.scale.setScalar(look.heightScale);
   root.add(rig);
 
-  // Hips / pelvis root bone
+  // Hips / pelvis
   const hips = new THREE.Group();
   hips.name = 'hips';
-  hips.position.set(0, 0, 0.89);
+  hips.position.set(0, 0, 0.90);
   rig.add(hips);
 
   const pelvisMesh = new THREE.Mesh(GEO.pelvis, bottomMat);
@@ -353,13 +380,16 @@ export function buildPerson(rawLook = {}) {
   hips.add(pelvisMesh);
 
   const beltMesh = new THREE.Mesh(GEO.belt, beltMat);
-  beltMesh.position.set(0, 0, 0.085);
+  beltMesh.position.set(0, 0, 0.088);
   hips.add(beltMesh);
+  const buckleMesh = new THREE.Mesh(GEO.beltBuckle, metalMat);
+  buckleMesh.position.set(0, 0.112, 0.088);
+  hips.add(buckleMesh);
 
   // Spine / torso
   const spine = new THREE.Group();
   spine.name = 'spine';
-  spine.position.set(0, 0, 0.08);
+  spine.position.set(0, 0, 0.082);
   hips.add(spine);
 
   const torsoMesh = new THREE.Mesh(GEO.torso, topMat);
@@ -368,49 +398,58 @@ export function buildPerson(rawLook = {}) {
 
   if (look.topStyle === 'jacket') {
     const collar = new THREE.Mesh(GEO.collar, topAccentMat);
-    collar.position.set(0, 0, 0.495);
-    spine.add(collar);
+    collar.position.set(0, 0, 0.498);
     const zipper = new THREE.Mesh(GEO.zipper, metalMat);
-    zipper.position.set(0, 0.118, 0.23);
-    spine.add(zipper);
+    zipper.position.set(0, 0.120, 0.23);
+    spine.add(collar, zipper);
+    for (const sx of [-0.055, 0.055]) {
+      const lapel = new THREE.Mesh(GEO.lapel, topAccentMat);
+      lapel.position.set(sx, 0.112, 0.40);
+      lapel.rotation.z = sx < 0 ? 0.28 : -0.28;
+      const pocket = new THREE.Mesh(GEO.pocketFlap, topAccentMat);
+      pocket.position.set(sx * 1.9, 0.105, 0.11);
+      spine.add(lapel, pocket);
+    }
   } else if (look.topStyle === 'hoodie') {
     const hood = new THREE.Mesh(GEO.hood, topAccentMat);
-    hood.position.set(0, -0.08, 0.46);
+    hood.position.set(0, -0.082, 0.465);
     spine.add(hood);
   } else {
     const collar = new THREE.Mesh(GEO.collar, skinMat);
-    collar.position.set(0, 0, 0.485);
+    collar.position.set(0, 0, 0.488);
     spine.add(collar);
   }
 
-  // Accessories
+  // Commuter backpack / accessory
   if (look.accessory === 'backpack') {
     const pack = new THREE.Mesh(GEO.backpackBody, accMat);
-    pack.position.set(0, -0.175, 0.27);
-    spine.add(pack);
+    pack.position.set(0, -0.178, 0.275);
     const pocket = new THREE.Mesh(GEO.backpackPocket, beltMat);
-    pocket.position.set(0, -0.245, 0.19);
-    spine.add(pocket);
-    for (const sx of [-0.11, 0.11]) {
+    pocket.position.set(0, -0.248, 0.195);
+    const topLoop = new THREE.Mesh(GEO.backpackLoop, beltMat);
+    topLoop.position.set(0, -0.155, 0.48);
+    spine.add(pack, pocket, topLoop);
+    for (const sx of [-0.115, 0.115]) {
       const strap = new THREE.Mesh(GEO.backpackStrap, beltMat);
-      strap.position.set(sx, 0.11, 0.29);
+      strap.position.set(sx, 0.112, 0.292);
       strap.rotation.x = 0.08;
-      spine.add(strap);
+      const sb = new THREE.Mesh(GEO.buckle, metalMat);
+      sb.position.set(sx, 0.125, 0.17);
+      spine.add(strap, sb);
     }
   } else if (look.accessory === 'crossbody') {
     const bag = new THREE.Mesh(GEO.crossbodyBag, accMat);
     bag.position.set(0.19, -0.02, 0.05);
-    spine.add(bag);
     const strap = new THREE.Mesh(GEO.crossbodyStrap, beltMat);
     strap.position.set(0, 0.02, 0.25);
     strap.rotation.y = 0.62;
-    spine.add(strap);
+    spine.add(bag, strap);
   }
 
   // Neck + sculpted head
   const head = new THREE.Group();
   head.name = 'head';
-  head.position.set(0, 0, 0.50);
+  head.position.set(0, 0, 0.505);
   spine.add(head);
 
   const neck = new THREE.Mesh(GEO.neck, skinMat);
@@ -425,11 +464,9 @@ export function buildPerson(rawLook = {}) {
   earL.position.set(-0.104, -0.005, 0.165);
   const earR = new THREE.Mesh(GEO.ear, skinMat);
   earR.position.set(0.104, -0.005, 0.165);
-  head.add(earL, earR);
-
   const nose = new THREE.Mesh(GEO.nose, skinMat);
   nose.position.set(0, 0.122, 0.156);
-  head.add(nose);
+  head.add(earL, earR, nose);
 
   for (const ex of [-0.036, 0.036]) {
     const eye = new THREE.Mesh(GEO.eye, eyeMat);
@@ -465,7 +502,7 @@ export function buildPerson(rawLook = {}) {
     hat.position.set(0, -0.005, 0.19);
     hat.rotation.x = Math.PI / 2 - 0.08;
     const rim = new THREE.Mesh(GEO.beanieRim, accMat);
-    rim.position.set(0, 0.0, 0.218);
+    rim.position.set(0, 0, 0.218);
     head.add(hat, rim);
   } else if (look.hairStyle === 'fade') {
     const top = new THREE.Mesh(GEO.hairFadeTop, hairMat);
@@ -478,28 +515,38 @@ export function buildPerson(rawLook = {}) {
     head.add(h);
   }
 
-  // Arms (left / right)
+  // Arms
   const buildArm = (side, name) => {
     const sign = side === 'L' ? -1 : 1;
     const arm = new THREE.Group();
     arm.name = name;
-    arm.position.set(sign * 0.222, 0, 0.435);
+    arm.position.set(sign * 0.226, 0, 0.438);
     spine.add(arm);
 
-    const shoulder = new THREE.Mesh(GEO.shoulderJoint, topMat);
-    arm.add(shoulder);
+    arm.add(new THREE.Mesh(GEO.shoulderJoint, topMat));
     arm.add(new THREE.Mesh(GEO.upperArm, topMat));
 
     const elbow = new THREE.Group();
     elbow.name = `elbow${side}`;
-    elbow.position.set(0, 0, -0.275);
+    elbow.position.set(0, 0, -0.278);
     arm.add(elbow);
 
-    elbow.add(new THREE.Mesh(GEO.elbowJoint, look.topStyle === 'tshirt' ? skinMat : topMat));
-    elbow.add(new THREE.Mesh(GEO.forearm, look.topStyle === 'tshirt' ? skinMat : topMat));
+    const sleeveMat = look.topStyle === 'tshirt' ? skinMat : topMat;
+    elbow.add(new THREE.Mesh(GEO.elbowJoint, sleeveMat));
+    elbow.add(new THREE.Mesh(GEO.forearm, sleeveMat));
 
+    if (look.topStyle !== 'tshirt') {
+      const cuff = new THREE.Mesh(GEO.cuff, topAccentMat);
+      cuff.position.set(0, 0, -0.232);
+      elbow.add(cuff);
+    }
+    if (side === 'L') {
+      const watch = new THREE.Mesh(GEO.watch, metalMat);
+      watch.position.set(0, 0, -0.252);
+      elbow.add(watch);
+    }
     const hand = new THREE.Mesh(GEO.hand, skinMat);
-    hand.position.set(0, 0.008, -0.272);
+    hand.position.set(0, 0.008, -0.276);
     elbow.add(hand);
 
     return arm;
@@ -507,19 +554,19 @@ export function buildPerson(rawLook = {}) {
   const armL = buildArm('L', 'armL');
   const armR = buildArm('R', 'armR');
 
-  // Legs (left / right)
+  // Legs
   const buildLeg = (side, name) => {
     const sign = side === 'L' ? -1 : 1;
     const leg = new THREE.Group();
     leg.name = name;
-    leg.position.set(sign * 0.098, 0, 0);
+    leg.position.set(sign * 0.100, 0, 0);
     hips.add(leg);
 
     leg.add(new THREE.Mesh(GEO.thigh, bottomMat));
 
     const knee = new THREE.Group();
     knee.name = `knee${side}`;
-    knee.position.set(0, 0, -0.43);
+    knee.position.set(0, 0, -0.435);
     leg.add(knee);
 
     knee.add(new THREE.Mesh(GEO.kneeJoint, bottomMat));
@@ -527,7 +574,7 @@ export function buildPerson(rawLook = {}) {
 
     const ankle = new THREE.Group();
     ankle.name = `ankle${side}`;
-    ankle.position.set(0, 0, -0.375);
+    ankle.position.set(0, 0, -0.378);
     knee.add(ankle);
 
     ankle.add(new THREE.Mesh(GEO.ankle, bottomMat));
@@ -535,25 +582,34 @@ export function buildPerson(rawLook = {}) {
     const shoeUpper = new THREE.Mesh(GEO.shoeUpper, shoeMat);
     shoeUpper.position.set(0, 0.048, -0.025);
     const shoeSole = new THREE.Mesh(GEO.shoeSole, soleMat);
-    shoeSole.position.set(0, 0.048, -0.072);
-    ankle.add(shoeUpper, shoeSole);
+    shoeSole.position.set(0, 0.048, -0.074);
+    const heelBump = new THREE.Mesh(GEO.heelBump, topAccentMat);
+    heelBump.position.set(0, -0.056, -0.028);
+    ankle.add(shoeUpper, shoeSole, heelBump);
 
     return leg;
   };
   const legL = buildLeg('L', 'legL');
   const legR = buildLeg('R', 'legR');
 
-  // Real AnimationMixer with Idle + Walk clips blended by velocity.
+  // AnimationMixer with Idle, Walk, LookAround, and Wave clips.
   const mixer = new THREE.AnimationMixer(rig);
   const clips = getCharacterClips();
-  const idleAction = mixer.clipAction(clips.idle);
-  const walkAction = mixer.clipAction(clips.walk);
-  idleAction.play();
-  walkAction.play();
-  idleAction.setEffectiveWeight(1);
-  walkAction.setEffectiveWeight(0);
+  const actions = {
+    idle: mixer.clipAction(clips.idle),
+    walk: mixer.clipAction(clips.walk),
+    look: mixer.clipAction(clips.look),
+    wave: mixer.clipAction(clips.wave),
+  };
+  actions.idle.play();
+  actions.walk.play();
+  actions.look.play();
+  actions.wave.play();
+  actions.idle.setEffectiveWeight(1);
+  actions.walk.setEffectiveWeight(0);
+  actions.look.setEffectiveWeight(0);
+  actions.wave.setEffectiveWeight(0);
 
-  // Store metadata on root for animation, fading, and backwards compatibility.
   root.userData = {
     rig,
     hips,
@@ -564,101 +620,67 @@ export function buildPerson(rawLook = {}) {
     armL,
     armR,
     mixer,
-    actions: { idle: idleAction, walk: walkAction },
+    actions,
     shadowCore,
     shadowCast,
     shadowCoreMat,
     shadowCastMat,
-    materials: characterMaterials,
+    materials,
+    textures,
     walkWeight: 0,
-    opacity: 1,
+    lookWeight: 0,
+    waveWeight: 0,
     look,
   };
 
   return root;
 }
 
-/** Generate a deterministic, varied urban pedestrian look for NPC index `i`. */
-export function npcLookFor(index) {
-  const hash = (k) => ((index * 2654435761 + k * 97531) >>> 0);
-  const pick = (arr, k) => arr[hash(k) % arr.length];
-  const topStyle = pick(TOP_STYLES, 5);
-  const hairStyle = pick(HAIR_STYLES, 7);
-  const accRoll = hash(11) % 10;
-  const accessory = accRoll < 3 ? 'backpack' : accRoll < 5 ? 'crossbody' : 'none';
-  return {
-    skin: pick(SKINS, 1),
-    hair: pick(HAIR_COLORS, 2),
-    hairStyle,
-    top: pick(SHIRTS, 3),
-    topStyle,
-    bottom: pick(PANTS, 4),
-    shoes: pick(SHOE_COLORS, 6),
-    accessory,
-    accessoryColor: pick([0x2d3238, 0x4c4239, 0x2f3e44, 0x5c3633], 13),
-    heightScale: 0.94 + ((hash(17) % 13) / 100), // natural 1.63m - 1.85m range
-  };
-}
-
 /**
- * Smoothly advance the character's AnimationMixer and cross-fade between Idle and Walk.
- * `targetWalk`: 0 (idle) to 1 (full stride).
- * `cadence`: playback speed multiplier (scales smoothly with walking speed).
+ * Update AnimationMixer strictly synchronised with ground distance travelled (`stridePhase`).
+ * Prevents foot sliding across all frame rates (30 / 60 / 120 FPS).
  */
-export function updateCharacterAnimation(person, dt, targetWalk, cadence = 1.0) {
+export function updateCompanionAnimation(person, dt, { walkWeight = 0, stridePhase = 0, gesture = null, turnBank = 0 } = {}) {
   const u = person?.userData;
   if (!u?.mixer) return;
-  const rate = 1 - Math.exp(-8.5 * Math.max(0, dt));
-  u.walkWeight += (targetWalk - u.walkWeight) * rate;
+
+  const rate = 1 - Math.exp(-9.0 * Math.max(0, dt));
+  u.walkWeight += (walkWeight - u.walkWeight) * rate;
   const w = Math.max(0, Math.min(1, u.walkWeight));
+
+  const lookTarget = gesture === 'look' ? 0.85 : 0;
+  const waveTarget = (gesture === 'wave' || gesture === 'ack') ? 0.92 : 0;
+  u.lookWeight += (lookTarget - u.lookWeight) * (1 - Math.exp(-5.0 * Math.max(0, dt)));
+  u.waveWeight += (waveTarget - u.waveWeight) * (1 - Math.exp(-7.0 * Math.max(0, dt)));
+
   u.actions.idle.setEffectiveWeight(1 - w);
   u.actions.walk.setEffectiveWeight(w);
-  u.actions.walk.timeScale = Math.max(0.55, Math.min(1.65, cadence));
+  if (u.actions.look) u.actions.look.setEffectiveWeight(u.lookWeight);
+  if (u.actions.wave) u.actions.wave.setEffectiveWeight(u.waveWeight);
+
+  // Lock Walk clip time directly to physical stride distance so feet never slide!
+  const walkDuration = u.actions.walk.getClip().duration;
+  u.actions.walk.paused = true;
+  u.actions.walk.time = ((stridePhase % 1) + 1) % 1 * walkDuration;
+
   u.mixer.update(dt);
-}
 
-/** Apply smooth overall opacity (used for NPC spawn/despawn, horizon & close-camera fading). */
-export function setPersonOpacity(person, opacity) {
-  const u = person?.userData;
-  if (!u?.materials) return;
-  const clamped = Math.max(0, Math.min(1, opacity));
-  if (Math.abs((u.opacity ?? 1) - clamped) < 0.015) return;
-  u.opacity = clamped;
-  const isTransparent = clamped < 0.985;
-  for (const m of u.materials) {
-    if (m.transparent !== isTransparent) {
-      m.transparent = isTransparent;
-      m.depthWrite = !isTransparent;
-      m.needsUpdate = true;
-    }
-    m.opacity = clamped;
+  // Subtle lean into corners driven by real angular velocity.
+  if (u.rig) {
+    u.rig.rotation.y = Math.max(-0.08, Math.min(0.08, -turnBank * 0.00055));
   }
-  if (u.shadowCoreMat) u.shadowCoreMat.opacity = 0.58 * clamped;
-  if (u.shadowCastMat) u.shadowCastMat.opacity = 0.28 * clamped;
 }
 
-/** Dispose all per-character materials cleanly (shared geometries stay alive). */
+export function setShadowDetail(person, layered) {
+  const u = person?.userData;
+  if (u?.shadowCast) u.shadowCast.visible = Boolean(layered);
+}
+
 export function disposePerson(person) {
   const u = person?.userData;
   if (u?.mixer) u.mixer.stopAllAction();
   if (u?.materials) u.materials.forEach((m) => m.dispose());
+  if (u?.textures) u.textures.forEach((t) => t.dispose());
   u?.shadowCoreMat?.dispose?.();
   u?.shadowCastMat?.dispose?.();
-}
-
-/** Legacy-compatible simple pose function (delegates to mixer when present). */
-export function poseWalk(person, phase, amount) {
-  const u = person?.userData;
-  if (u?.actions?.walk) {
-    u.actions.idle.setEffectiveWeight(1 - amount);
-    u.actions.walk.setEffectiveWeight(amount);
-    u.actions.walk.time = (phase / (Math.PI * 2)) % u.actions.walk.getClip().duration;
-    u.mixer.update(0);
-    return;
-  }
-  const swing = Math.sin(phase) * 0.7 * amount;
-  if (u?.legL) u.legL.rotation.x = swing;
-  if (u?.legR) u.legR.rotation.x = -swing;
-  if (u?.armL) u.armL.rotation.x = -swing * 0.8;
-  if (u?.armR) u.armR.rotation.x = swing * 0.8;
 }

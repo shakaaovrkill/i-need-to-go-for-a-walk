@@ -1,39 +1,42 @@
 # I Need To Go For A Walk
 
-A free, open source browser game: walk real streets (Mapillary photos) with a
-character, with NPCs around you.
+A calm, free, open-source browser experience: accompany an autonomous human companion on a leisurely stroll down real-world streets powered by Mapillary 360° photography.
 
-**Status:** playable prototype. A placeholder character walks a street, NPCs
-wander the pavements, and quality adjusts itself to your computer.
+**Status:** playable companion prototype. One articulated human companion walks independently along real Mapillary street sequences (starting in Times Square, New York City by default), pauses politely at major intersections to ask which way to go, reacts subtly to nearby real pedestrians detected in the street photos, and adapts visual polish to your laptop.
 
-**Try it with no token:** press **Try the demo street**. It is a made-up street
-drawn by the game, so it also tells you how fast the game runs on your laptop.
+There are **no artificial NPC crowds**. The real pedestrians visible in Mapillary's street photography remain part of the environment, and our companion is the only generated human in the scene.
 
-**Controls:** hold **W** / **S** (or the on-screen buttons) to walk forward or
-back. Drag to look around. If the character's feet look too high or low, change
-**Camera height** (cars are about 2 to 2.5 m, walking photos about 1.6 m).
+**Controls:**
+- Sit back and watch — walking is automatic (`~1.08 m/s` relaxed pace).
+- **Drag** anywhere on the street to look around.
+- At major intersections, pick one of the **real available directions** (`Left`, `Straight ahead`, or `Right`) when asked *"Which way should we go?"*.
+- Bottom bar: **Pause / Resume** and **Follow view** (recentre).
+- Top-right **Controls (`H`)**: switch streets, jump to coordinates, toggle **Pedestrian awareness**, adjust **Camera height** (`1.0–4.0 m`), or enter the clearly labeled **Offline demo street**.
+- During the opening arrival glide, click **Skip intro** or drag the view to take over immediately.
 
 ## Run it
-There is nothing to install or build.
+There is nothing to build.
 
-**Online (easiest):** on GitHub open Settings > Pages > "Deploy from a branch",
-choose `main` and `/ (root)`, save, then open the link GitHub shows.
+**Online (GitHub Pages):** open Settings → Pages → "Deploy from a branch", choose `main` and `/ (root)`, save, and open the published URL. Visitors load Times Square directly without entering a token or coordinates.
 
-**On your laptop:** run `python -m http.server 8000` in this folder and open
-http://localhost:8000 (double-clicking index.html will not work).
+**Locally (Node.js):** run `npm start` and open `http://localhost:3000`.
 
-## Get a free token
-1. Sign up at https://www.mapillary.com
-2. Open https://www.mapillary.com/dashboard/developers and register an application.
-3. Copy the **Client Token** and paste it into the game. Never paste a client
-   secret, and never commit any token.
+**Locally (Python static server):** run `python -m http.server 8000` in this folder and open `http://localhost:8000` (double-clicking `index.html` will not work because ES modules require HTTP).
 
-## Check coverage for your area
-1. Open https://www.mapillary.com/app and search for your town.
-2. Green lines and dots are photos. Zoom in until you can click a dot.
-3. Prefer 360 photos (there is a panorama filter). Check that the dots are close
-   together and go along the streets you want.
-4. Put the latitude, longitude of a dot (or its photo ID, the `pKey` value in the
-   address bar) into the game.
+## Public Mapillary token
+The owner's **public** Mapillary client token (`MLY|...`) is configured once in `src/config.js` so visitors do not need an account. Never put a private client secret anywhere in the repository. For testing a different token locally, you may pass `?token=MLY|...` in the URL.
 
-Imagery is from Mapillary contributors (CC BY-SA). Keep the on-screen credit.
+## Offline demo street
+If live imagery cannot be reached (or you choose **Explore offline demo street**), the app runs a clearly labeled procedural 360° street through the exact same MapillaryJS viewer, physics, AI, and rendering stack. The demo is never disguised as real photography.
+
+## Tests
+Run the pure Node unit tests and syntax checks:
+
+```bash
+npm test
+npm run lint
+```
+
+## Attribution
+- Street imagery is streamed from [Mapillary](https://www.mapillary.com) contributors (**CC BY-SA 4.0**). Keep the on-screen credit visible.
+- Major road intersection classification uses [OpenStreetMap](https://www.openstreetmap.org/copyright) data via the Overpass API (**ODbL**).

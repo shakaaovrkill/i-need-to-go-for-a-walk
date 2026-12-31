@@ -1,46 +1,46 @@
-// Draws the player and NPCs inside the MapillaryJS photo view using Three.js.
-// MapillaryJS owns the canvas and the camera; we are called every frame.
-// Coordinates: metres, x = east, y = north, z = up.
+// Single-companion Three.js custom renderer inside MapillaryJS 4.1.2.
 //
-// Rendering & occlusion note:
-// MapillaryJS 4.1.2's ICustomRenderer only supports RenderPass.Opaque and
-// draws street photography as a background layer; per-pixel depth occlusion
-// against cars/walls inside the photo is NOT natively supported.
-// To integrate characters convincingly without heavy ML depth estimation:
-//   - Characters occlude EACH OTHER accurately via standard WebGL depth testing.
-//   - Layered radial + directional contact shadows ground every shoe sole on z = 0.
-//   - Distance-based horizon fade & spawn/despawn fade soften far edges.
-//   - Warm key + cool sky hemisphere + cool rim light separate silhouettes cleanly.
+// Audited coordinate pipeline:
+//   - MapillaryJS supplies `reference = { lng, lat, alt }`, `viewMatrix`, and `projectionMatrix`
+//     in topocentric ENU metres relative to `reference` (+x = East, +y = North, +z = Up).
+//   - `origin` is fixed to the starting image's `{ lng, lat }` and `groundAltitude` is the
+//     estimated street elevation (`image.computedAltitude - cameraHeight`).
+//   - `geodeticToEnu(origin.lng, origin.lat, groundAltitude, r.lng, r.lat, r.alt)` converts
+//     our world origin ONCE into `reference` ENU; `localToReferenceEnu()` adds the companion's
+//     local `{ x, y, z }` offset in metres without double-transforming.
+//   - `bearingToYawRad(heading)` converts clockwise-from-North degrees to right-handed +Z yaw.
+//
+// Note on occlusion:
+// MapillaryJS 4.1.2 ICustomRenderer only supports RenderPass.Opaque and renders the street
+// photograph as a backdrop; native per-pixel occlusion behind photo cars/walls does not occur.
+// Grounding is reinforced via layered contact shadows and 3-point urban daylight lighting.
 import * as THREE from 'three';
 import { geodeticToEnu, RenderPass } from 'mapillary-js';
-import { disposePerson, poseWalk, setPersonOpacity, updateCharacterAnimation } from './person.js';
+import { bearingToYawRad, localToReferenceEnu } from './geo.js';
+import { disposePerson, setShadowDetail, updateCompanionAnimation } from './person.js';
 
-// Pre-allocated scratch helpers (zero GC inside per-frame render loop).
 const _invView = new THREE.Matrix4();
 
 export class WorldLayer {
-  /**
-   * origin: { lng, lat }. Entity positions are metres from here.
-   * onTick(dtSeconds): game logic, called once per frame before drawing.
-   */
-  constructor({ origin, onTick }) {
-    this.id = 'world-layer';
+  constructor({ origin, companion, onTick }) {
+    this.id = 'companion-world-layer';
     this.renderPass = RenderPass.Opaque;
     this.origin = origin;
+    this.companion = companion;
     this.onTick = onTick;
-    this.ground = 0; // estimated altitude of the street, metres
-    this.entities = [];
+    this.groundAltitude = 0;
     this.clock = new THREE.Clock();
-  }
-
-  add(entity) {
-    this.entities.push(entity);
-    entity.walkAmount = 0;
-    this.scene?.add(entity.object);
-  }
-
-  setOrigin(origin) {
-    this.origin = origin;
+    this.pose = {
+      x: 0,
+      y: 0,
+      z: 0,
+      heading: 0,
+      walkWeight: 0,
+      stridePhase: 0,
+      gesture: null,
+      turnBank: 0,
+      visible: true,
+    };
   }
 
   onAdd(viewer, reference, context) {
@@ -52,19 +52,19 @@ export class WorldLayer {
     this.camera.matrixAutoUpdate = false;
     this.scene = new THREE.Scene();
 
-    // Balanced 3-point urban daylight lighting rig (warm key, cool sky/ground bounce, subtle rim).
-    const hemi = new THREE.HemisphereLight(0xd4e6fa, 0x6c6862, 1.35);
+    // Balanced 3-point urban daylight lighting rig (warm sun key, cool sky/asphalt bounce, crisp rim).
+    const hemi = new THREE.HemisphereLight(0xd8e9fc, 0x6f6a62, 1.38);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff1dc, 1.85);
-    sun.position.set(1.6, -1.2, 2.8);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 1.9);
+    sun.position.set(1.6, -1.2, 2.9);
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0xbdd8f8, 0.72);
-    rim.position.set(-1.5, 1.9, 1.3);
+    const rim = new THREE.DirectionalLight(0xc2dcfb, 0.78);
+    rim.position.set(-1.6, 2.0, 1.35);
     this.scene.add(rim);
 
-    this.entities.forEach((e) => this.scene.add(e.object));
+    if (this.companion) this.scene.add(this.companion);
     this.clock.start();
   }
 
@@ -72,40 +72,38 @@ export class WorldLayer {
     this.reference = reference;
   }
 
+  setShadowMode(layered) {
+    if (this.companion) setShadowDetail(this.companion, layered);
+  }
+
   render(context, viewMatrix, projectionMatrix) {
-    if (!this.scene || !this.renderer) return;
+    if (!this.scene || !this.renderer || !this.reference) return;
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.onTick?.(dt);
 
-    const r = this.reference;
-    const [ex, ey, ez] = geodeticToEnu(
-      this.origin.lng, this.origin.lat, this.ground, r.lng, r.lat, r.alt,
-    );
+    if (this.companion) {
+      this.companion.visible = this.pose.visible !== false;
+      if (this.companion.visible) {
+        const originEnu = geodeticToEnu(
+          this.origin.lng,
+          this.origin.lat,
+          this.groundAltitude,
+          this.reference.lng,
+          this.reference.lat,
+          this.reference.alt,
+        );
+        const [ex, ey, ez] = localToReferenceEnu(originEnu, this.pose);
+        this.companion.position.set(ex, ey, ez);
+        this.companion.rotation.z = bearingToYawRad(this.pose.heading);
 
-    for (let i = 0; i < this.entities.length; i += 1) {
-      const e = this.entities[i];
-      const opacity = e.opacity ?? 1;
-      const shouldShow = e.visible !== false && opacity > 0.02;
-      e.object.visible = shouldShow;
-      if (!shouldShow) continue;
-
-      e.object.position.set(ex + e.x, ey + e.y, ez);
-      e.object.rotation.z = -(e.heading * Math.PI) / 180;
-
-      // Drive skeletal AnimationMixer cross-fade if present, else fallback poseWalk.
-      if (e.object.userData?.mixer) {
-        const speedRatio = e.speedRatio ?? (e.moving ? 1 : 0);
-        const cadence = e.cadence ?? 1.0;
-        updateCharacterAnimation(e.object, dt, speedRatio, cadence);
-      } else {
-        const target = e.moving ? 1 : 0;
-        e.walkAmount += (target - e.walkAmount) * Math.min(1, dt * 8);
-        if (e.moving) e.phase += dt * 7;
-        poseWalk(e.object, e.phase, e.walkAmount);
-      }
-
-      if (e.fadeable !== false) {
-        setPersonOpacity(e.object, opacity);
+        if (this.companion.userData?.mixer) {
+          updateCompanionAnimation(this.companion, dt, {
+            walkWeight: this.pose.walkWeight,
+            stridePhase: this.pose.stridePhase,
+            gesture: this.pose.gesture,
+            turnBank: this.pose.turnBank,
+          });
+        }
       }
     }
 
@@ -117,12 +115,12 @@ export class WorldLayer {
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
 
-    // MapillaryJS only draws when something changes; keep rendering smoothly for live animation.
+    // Keep rendering smoothly so idle breathing, walking stride, and gestures stay alive.
     this.viewer.triggerRerender();
   }
 
   onRemove() {
-    this.entities.forEach((e) => disposePerson(e.object));
+    if (this.companion) disposePerson(this.companion);
     this.scene?.clear();
     this.renderer?.dispose();
   }

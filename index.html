@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>I Need To Go For A Walk</title>
-  <meta name="description" content="Explore real city streets and demo avenues as a third-person walker with articulated characters and sidewalk crowds.">
+  <meta name="description" content="Accompany an autonomous companion on a leisurely walk through real-world city streets.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
@@ -21,69 +21,58 @@
   </script>
 </head>
 <body>
-  <div id="viewer" aria-label="3D street view"></div>
+  <div id="viewer" aria-label="Street view"></div>
 
-  <!-- Atmospheric launch & loading screen -->
+  <!-- Atmospheric loading & error screen (no credential prompt for normal visitors) -->
   <main id="launch" class="launch" role="dialog" aria-labelledby="launch-title">
     <div class="launch-card">
       <p class="launch-kicker" id="launch-location">Times Square, New York City</p>
       <h1 id="launch-title">I Need To Go For A Walk</h1>
       <p class="launch-coords mono" id="launch-coords">40.7574° N · 73.9856° W</p>
 
-      <div id="launch-progress" class="progress-wrap" hidden>
+      <div id="launch-progress" class="progress-wrap">
         <div class="progress-track" aria-hidden="true">
           <div class="progress-bar"></div>
         </div>
-        <p class="launch-status" id="launch-status" role="status">Preparing street view…</p>
+        <p class="launch-status" id="launch-status" role="status">Finding a clear view of Times Square…</p>
       </div>
 
-      <p class="launch-message" id="launch-message" hidden></p>
       <p class="launch-error" id="launch-error" role="alert" hidden></p>
 
       <div id="launch-actions" class="launch-actions" hidden>
-        <button type="button" id="btn-retry" class="btn btn-primary" hidden>Try Times Square again</button>
-        <button type="button" id="btn-demo" class="btn btn-primary">Enter Demo Street</button>
-        <button type="button" id="btn-token-toggle" class="btn btn-ghost">Connect Mapillary client token</button>
+        <button type="button" id="btn-retry" class="btn btn-primary">Try Times Square again</button>
+        <button type="button" id="btn-demo" class="btn btn-ghost">Enter offline demo street</button>
       </div>
 
-      <form id="token-form" class="token-form" hidden>
-        <label class="field">
-          <span>Public Mapillary client token</span>
-          <input id="token-input" type="text" autocomplete="off" spellcheck="false" placeholder="MLY|…">
-        </label>
-        <button type="submit" id="btn-token-go" class="btn btn-primary btn-full">Start at Times Square</button>
-        <p class="field-hint">
-          For permanent setup, paste your public client token once in <code>src/config.js</code>. Never use a client secret.
-        </p>
-      </form>
-
-      <p class="launch-credit">Imagery by Mapillary contributors (CC BY-SA 4.0)</p>
+      <p class="launch-credit">Real-world imagery by Mapillary contributors (CC BY-SA 4.0) · Roads © OpenStreetMap</p>
     </div>
   </main>
 
-  <!-- Minimal game HUD -->
+  <!-- Minimal exploration HUD -->
   <div id="hud" class="hud" hidden>
-    <!-- Top-left unboxed location & compass readout -->
+    <!-- Top-left location, mode clarity & compass readout -->
     <header class="hud-location">
       <div class="hud-place" id="hud-place">Times Square, NYC</div>
       <div class="hud-meta mono">
+        <span id="hud-mode">Live street</span>
+        <span aria-hidden="true">·</span>
         <span id="hud-heading">N · 000°</span>
         <span aria-hidden="true">·</span>
         <span id="hud-distance">0 m</span>
       </div>
     </header>
 
-    <!-- Top-right settings drawer toggle -->
+    <!-- Top-right collapsible settings drawer -->
     <div class="hud-controls-anchor">
       <button type="button" id="drawer-toggle" class="drawer-toggle" aria-expanded="false" aria-controls="drawer">
         Controls
       </button>
 
-      <section id="drawer" class="drawer" hidden aria-label="Walk controls and settings">
+      <section id="drawer" class="drawer" hidden aria-label="Exploration settings">
         <div class="drawer-row">
-          <span class="drawer-label">Crowd NPCs</span>
+          <span class="drawer-label">Pedestrian awareness</span>
           <label class="switch">
-            <input id="crowdToggle" type="checkbox" checked>
+            <input id="pedToggle" type="checkbox" checked>
             <span class="switch-track" aria-hidden="true"></span>
           </label>
         </div>
@@ -116,37 +105,35 @@
 
         <div class="drawer-divider"></div>
 
-        <p id="stats" class="drawer-stats mono">60 fps · Quality 3/5 · 6 NPCs</p>
+        <p id="stats" class="drawer-stats mono">60 fps · High · 360°</p>
       </section>
     </div>
 
-    <!-- Transient navigation feedback -->
+    <!-- Subtle skip button visible only during the brief cinematic arrival -->
+    <button type="button" id="btn-skip-intro" class="skip-intro" hidden>Skip intro</button>
+
+    <!-- Major-intersection companion dialogue -->
+    <section id="route-prompt" class="route-prompt" role="dialog" aria-labelledby="route-question" hidden>
+      <p class="route-street" id="route-street"></p>
+      <h2 id="route-question" class="route-question">Which way should we go?</h2>
+      <div id="route-options" class="route-options"></div>
+    </section>
+
+    <!-- Transient gentle feedback -->
     <p id="hud-feedback" class="hud-feedback" role="status" hidden></p>
 
-    <!-- Bottom-left game-style virtual controller -->
-    <div class="controller-wrap">
-      <div
-        id="stick"
-        class="stick"
-        role="application"
-        aria-label="Movement controller. Drag up to walk forward, down to walk back."
-        data-dragging="false"
-        data-busy="false"
-        data-has-lateral="false"
-      >
-        <span id="dir-up" class="stick-dir stick-up" aria-hidden="true" data-available="true" data-active="false">▲</span>
-        <span id="dir-down" class="stick-dir stick-down" aria-hidden="true" data-available="true" data-active="false">▼</span>
-        <span id="dir-left" class="stick-dir stick-left" aria-hidden="true" data-available="false" data-active="false">◀</span>
-        <span id="dir-right" class="stick-dir stick-right" aria-hidden="true" data-available="false" data-active="false">▶</span>
-        <div id="stick-puck" class="stick-puck" aria-hidden="true"></div>
-      </div>
+    <!-- Bottom-center minimal companion bar -->
+    <div class="companion-bar" role="toolbar" aria-label="Walk playback controls">
+      <button type="button" id="btn-pause" class="bar-btn" aria-pressed="false">Pause</button>
+      <span class="bar-sep" aria-hidden="true"></span>
+      <button type="button" id="btn-recenter" class="bar-btn">Follow view</button>
     </div>
 
-    <!-- Bottom-right discreet keyboard legend -->
+    <!-- Bottom-right discreet hint -->
     <div class="hud-keys mono" aria-hidden="true">
-      <span><kbd>W</kbd><kbd>S</kbd> walk</span>
-      <span>·</span>
       <span>Drag to look</span>
+      <span>·</span>
+      <span><kbd>Space</kbd> pause</span>
       <span>·</span>
       <span><kbd>H</kbd> controls</span>
     </div>

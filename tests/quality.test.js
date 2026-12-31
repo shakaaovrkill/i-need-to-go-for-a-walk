@@ -4,10 +4,20 @@ import { LEVELS, QualityGovernor } from '../src/quality.js';
 
 const run = (g, ms, seconds) => { for (let t = 0; t < seconds * 1000; t += ms) g.frame(ms); };
 
+test('quality levels tune companion polish and pedestrian detection with no NPC counts', () => {
+  assert.equal(LEVELS.length, 3);
+  assert.deepEqual(LEVELS.map((l) => l.name), ['Battery', 'Balanced', 'High']);
+  for (const level of LEVELS) {
+    assert.equal('npcs' in level, false);
+    assert.equal('shadows' in level, true);
+    assert.equal('pedestrianDetection' in level, true);
+  }
+});
+
 test('drops quality when frames are slow', () => {
-  const g = new QualityGovernor({ start: 4 });
-  run(g, 45, 20);
-  assert.ok(g.level < 4);
+  const g = new QualityGovernor({ start: LEVELS.length - 1 });
+  run(g, 50, 20);
+  assert.ok(g.level < LEVELS.length - 1);
 });
 
 test('rises when frames are fast, never past the top', () => {
@@ -17,15 +27,15 @@ test('rises when frames are fast, never past the top', () => {
 });
 
 test('stays put for the warm-up period', () => {
-  const g = new QualityGovernor({ start: 2, warmupMs: 2000 });
+  const g = new QualityGovernor({ start: 1, warmupMs: 2000 });
   run(g, 60, 1.5);
-  assert.equal(g.level, 2);
+  assert.equal(g.level, 1);
 });
 
 test('idle gaps do not count as slow frames', () => {
-  const g = new QualityGovernor({ start: 3, warmupMs: 0 });
+  const g = new QualityGovernor({ start: 2, warmupMs: 0 });
   for (let i = 0; i < 50; i += 1) { g.frame(16); g.frame(3000); }
-  assert.equal(g.level, LEVELS.length - 1 > 3 ? 4 : 3);
+  assert.equal(g.level, 2);
 });
 
 test('never goes below the lowest level', () => {
