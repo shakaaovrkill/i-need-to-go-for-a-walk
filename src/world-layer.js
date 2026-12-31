@@ -1,9 +1,22 @@
-// Draws people inside the MapillaryJS photo view using Three.js.
+// Draws the player and NPCs inside the MapillaryJS photo view using Three.js.
 // MapillaryJS owns the canvas and the camera; we are called every frame.
-// Mapillary coordinates: x = east, y = north, z = up, in metres.
+// Coordinates: metres, x = east, y = north, z = up.
+//
+// Rendering & occlusion note:
+// MapillaryJS 4.1.2's ICustomRenderer only supports RenderPass.Opaque and
+// draws street photography as a background layer; per-pixel depth occlusion
+// against cars/walls inside the photo is NOT natively supported.
+// To integrate characters convincingly without heavy ML depth estimation:
+//   - Characters occlude EACH OTHER accurately via standard WebGL depth testing.
+//   - Layered radial + directional contact shadows ground every shoe sole on z = 0.
+//   - Distance-based horizon fade & spawn/despawn fade soften far edges.
+//   - Warm key + cool sky hemisphere + cool rim light separate silhouettes cleanly.
 import * as THREE from 'three';
 import { geodeticToEnu, RenderPass } from 'mapillary-js';
-import { poseWalk } from './person.js';
+import { disposePerson, poseWalk, setPersonOpacity, updateCharacterAnimation } from './person.js';
+
+// Pre-allocated scratch helpers (zero GC inside per-frame render loop).
+const _invView = new THREE.Matrix4();
 
 export class WorldLayer {
   /**
@@ -15,8 +28,8 @@ export class WorldLayer {
     this.renderPass = RenderPass.Opaque;
     this.origin = origin;
     this.onTick = onTick;
-    this.ground = 0; // altitude of the street, metres
-    this.entities = []; // { object, x, y, heading, moving, phase, visible }
+    this.ground = 0; // estimated altitude of the street, metres
+    this.entities = [];
     this.clock = new THREE.Clock();
   }
 
@@ -24,6 +37,10 @@ export class WorldLayer {
     this.entities.push(entity);
     entity.walkAmount = 0;
     this.scene?.add(entity.object);
+  }
+
+  setOrigin(origin) {
+    this.origin = origin;
   }
 
   onAdd(viewer, reference, context) {
@@ -34,9 +51,19 @@ export class WorldLayer {
     this.camera = new THREE.Camera();
     this.camera.matrixAutoUpdate = false;
     this.scene = new THREE.Scene();
-    const sun = new THREE.DirectionalLight(0xffffff, 2);
-    sun.position.set(1, -1, 2);
-    this.scene.add(sun, new THREE.AmbientLight(0xffffff, 1.5));
+
+    // Balanced 3-point urban daylight lighting rig (warm key, cool sky/ground bounce, subtle rim).
+    const hemi = new THREE.HemisphereLight(0xd4e6fa, 0x6c6862, 1.35);
+    this.scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff1dc, 1.85);
+    sun.position.set(1.6, -1.2, 2.8);
+    this.scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0xbdd8f8, 0.72);
+    rim.position.set(-1.5, 1.9, 1.3);
+    this.scene.add(rim);
+
     this.entities.forEach((e) => this.scene.add(e.object));
     this.clock.start();
   }
@@ -46,6 +73,7 @@ export class WorldLayer {
   }
 
   render(context, viewMatrix, projectionMatrix) {
+    if (!this.scene || !this.renderer) return;
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.onTick?.(dt);
 
@@ -53,30 +81,49 @@ export class WorldLayer {
     const [ex, ey, ez] = geodeticToEnu(
       this.origin.lng, this.origin.lat, this.ground, r.lng, r.lat, r.alt,
     );
-    for (const e of this.entities) {
-      e.object.visible = e.visible !== false;
-      if (!e.object.visible) continue;
+
+    for (let i = 0; i < this.entities.length; i += 1) {
+      const e = this.entities[i];
+      const opacity = e.opacity ?? 1;
+      const shouldShow = e.visible !== false && opacity > 0.02;
+      e.object.visible = shouldShow;
+      if (!shouldShow) continue;
+
       e.object.position.set(ex + e.x, ey + e.y, ez);
       e.object.rotation.z = -(e.heading * Math.PI) / 180;
-      const target = e.moving ? 1 : 0;
-      e.walkAmount += (target - e.walkAmount) * Math.min(1, dt * 8);
-      if (e.moving) e.phase += dt * 7;
-      poseWalk(e.object, e.phase, e.walkAmount);
+
+      // Drive skeletal AnimationMixer cross-fade if present, else fallback poseWalk.
+      if (e.object.userData?.mixer) {
+        const speedRatio = e.speedRatio ?? (e.moving ? 1 : 0);
+        const cadence = e.cadence ?? 1.0;
+        updateCharacterAnimation(e.object, dt, speedRatio, cadence);
+      } else {
+        const target = e.moving ? 1 : 0;
+        e.walkAmount += (target - e.walkAmount) * Math.min(1, dt * 8);
+        if (e.moving) e.phase += dt * 7;
+        poseWalk(e.object, e.phase, e.walkAmount);
+      }
+
+      if (e.fadeable !== false) {
+        setPersonOpacity(e.object, opacity);
+      }
     }
 
-    this.camera.matrix.fromArray(viewMatrix).invert();
+    _invView.fromArray(viewMatrix).invert();
+    this.camera.matrix.copy(_invView);
     this.camera.updateMatrixWorld(true);
     this.camera.projectionMatrix.fromArray(projectionMatrix);
+
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
 
-    // MapillaryJS only draws when something changes. People move, so ask
-    // for another frame. (The browser pauses this when the tab is hidden.)
+    // MapillaryJS only draws when something changes; keep rendering smoothly for live animation.
     this.viewer.triggerRerender();
   }
 
   onRemove() {
-    this.scene.traverse((o) => o.geometry?.dispose?.());
-    this.renderer.dispose();
+    this.entities.forEach((e) => disposePerson(e.object));
+    this.scene?.clear();
+    this.renderer?.dispose();
   }
 }

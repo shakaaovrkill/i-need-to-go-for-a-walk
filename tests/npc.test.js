@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crowd } from '../src/npc.js';
+import { angleDiff } from '../src/geo.js';
+import { Crowd, createSeededRng } from '../src/npc.js';
 
 function seeded(seed = 7) {
   return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -70,8 +71,56 @@ test('waiting NPCs stand still', () => {
   c.setActive(1);
   c.update(0.01, player, 0);
   const n = c.npcs[0];
-  n.mode = 'wait'; n.timer = 5;
+  n.mode = 'wait';
+  n.timer = 5;
   const { x, y } = n;
   c.update(1, player, 0);
   assert.deepEqual([n.x, n.y], [x, y]);
+});
+
+test('deterministic RNG produces identical initial crowd layout', () => {
+  const a = new Crowd({ rng: createSeededRng(99) });
+  const b = new Crowd({ rng: createSeededRng(99) });
+  a.setActive(6);
+  b.setActive(6);
+  a.update(0.01, player, 0);
+  b.update(0.01, player, 0);
+  for (let i = 0; i < 6; i += 1) {
+    assert.equal(a.npcs[i].x, b.npcs[i].x);
+    assert.equal(a.npcs[i].y, b.npcs[i].y);
+    assert.equal(a.npcs[i].laneSide, b.npcs[i].laneSide);
+  }
+});
+
+test('NPC opacity fades softly near horizon and close to the camera', () => {
+  const c = new Crowd({ rng: seeded(13), radius: 45, horizonFadeStart: 30, cameraFadeNear: 2, cameraFadeFar: 4 });
+  c.setActive(1);
+  c.update(0.01, player, 0);
+  const n = c.npcs[0];
+
+  // Near horizon
+  n.age = 5;
+  n.x = player.x + 5;
+  n.y = player.y + 40;
+  c.update(0.01, player, 0, player);
+  assert.ok(n.opacity < 0.6 && n.opacity > 0, `horizon opacity ${n.opacity}`);
+
+  // Very close to camera lens
+  n.x = player.x + 1;
+  n.y = player.y + 0.5;
+  c.update(0.01, player, 0, player);
+  assert.equal(n.opacity, 0);
+});
+
+test('turning NPCs rotate heading smoothly instead of snapping instantly', () => {
+  const c = new Crowd({ rng: seeded(19) });
+  c.setActive(1);
+  c.update(0.01, player, 0);
+  const n = c.npcs[0];
+  n.heading = 0;
+  n.targetHeading = 180;
+  n.mode = 'turn';
+  n.timer = 1;
+  c.update(0.05, player, 0);
+  assert.ok(angleDiff(n.heading, 0) > 10 && angleDiff(n.heading, 180) > 10, `intermediate heading ${n.heading}`);
 });
