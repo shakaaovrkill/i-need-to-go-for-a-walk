@@ -1,0 +1,40 @@
+{
+  "id": "./index.html",
+  "name": "I Need To Go For A Walk",
+  "short_name": "Go For A Walk",
+  "description": "Explore bounded real-world neighbourhoods through 360° viewpoints, highlight buildings, billboards, or vehicles, and research public information progressively.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c1016",
+  "theme_color": "#0c1016",
+  "prefer_related_applications": false,
+  "categories": ["travel", "navigation", "education"],
+  "icons": [
+    {
+      "src": "./icons/apple-touch-icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

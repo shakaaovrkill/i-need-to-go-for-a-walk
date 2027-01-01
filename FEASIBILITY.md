@@ -1,20 +1,14 @@
 # Feasibility
-PROVEN = supported by the pinned library or verified live here. NEEDS TEST = implemented, needs real-browser/device measurement.
-NOT POSSIBLE = not achievable within current tools, zero budget, and low-spec laptop constraints.
+PROVEN = verified by tests and/or observed in live Chromium browser verification. NEEDS HARDWARE TEST = implemented and verified cleanly in Node/CPU fallback, requires real WebGPU/GPU hardware or physical iOS/Android browser verification.
 
-| Feature | Verdict | Reason / closest option |
+| Feature | Verdict | Reason / notes |
 |---|---|---|
-| Show real street photos | PROVEN | MapillaryJS 4.1.2 (`TransitionMode.Default`, `cache: true`, `imageTiling: true`) |
-| Times Square auto-launch with public token | PROVEN (API) / NEEDS TEST (browser) | Live Graph API v4 returned 250 images including 21 real 360° panoramas; needs incognito GitHub Pages visual check |
-| 3D companion in the photo | PROVEN | `ICustomRenderer` (`WorldLayer`) with audited ENU coordinates (`localToReferenceEnu` + `bearingToYawRad`) |
-| Autonomous strolling & zero foot sliding | PROVEN (logic) / NEEDS TEST (visual) | Fixed-substep `WalkerPhysics` + 9-state `WalkerAI`, unit tested across 30/60/120 FPS; needs visual walk check |
-| Cinematic arrival sequence | PROVEN (API) / NEEDS TEST (visual) | Uses supported MapillaryJS `setZoom()`/`setCenter()`, cancellable on drag or Skip |
-| Major-intersection prompts | PROVEN (API & logic) / NEEDS TEST (visual) | Live Overpass API query verified for Times Square; dedupe/cooldown/fallback unit tested |
-| Subtle reactions to real pedestrians | PROVEN (API & logic) / NEEDS TEST (visual) | Live Mapillary `detections` API returned 36 `human--person--individual` MVT polygons for sample Times Square pano; **2D monocular estimate only** (not exact 3D collision) |
-| Per-pixel occlusion behind photo cars/walls | NOT POSSIBLE (native) | MapillaryJS 4.1.2 `ICustomRenderer` only supports `RenderPass.Opaque` and always draws over the photo backdrop. Closest practical approach: layered contact shadows, self-depth, and ground calibration |
-| Feet convincingly on real ground | NEEDS TEST | Camera height is estimated (smoothly damped `1.0–4.0 m` slider, persisted) |
-| Any place on Earth | NOT POSSIBLE | Only where Mapillary has street coverage |
-| Walk freely off-road / behind buildings | NOT POSSIBLE | Imagery only exists along captured sequences and spatial edges |
-| Adaptive quality (no NPCs) | PROVEN (logic) / NEEDS TEST (device) | 3-level `QualityGovernor` (`Battery`, `Balanced`, `High`) unit tested; real-laptop FPS still to measure |
-| Optional CC0 GLB character | NEEDS TEST | `GLTFLoader` pipeline wired in `src/character.js` with procedural fallback; untested with a real `.glb` |
-| Free hosting | PROVEN | Plain ES modules (GitHub Pages compatible) + minimal Express server on port 3000 |
+| Staged Core OCR initialization + persistent ModelRegistry (`src/model-registry.js`) | PROVEN (logic + browser) | `PaddleOCR PP-OCRv6_small` cached (`2/2`, `34.3 MB` total across 7 entries in Settings), persisted cleanly across page reload, and cleared to `0 B` without affecting saved discoveries or offline demo |
+| Pinned `Qwen3-VL-2B-Instruct-ONNX` (`5dc9194ba42fa62c2f1440d98a71f7cd5280afe2`, ~1.38 GB q4f16) hardware-gated caching & execution | PROVEN (logic + fallback) / NEEDS HARDWARE TEST | Single-flight multi-shard byte progress, quota checks, and WebGPU gating pass unit tests and gracefully defer in CPU-only headless Chromium; real GPU throughput needs a physical WebGPU laptop/desktop |
+| Installable PWA (`manifest.json`, 4 PNGs, `service-worker.js`, `offline.html`, `walk_explorer_db` IndexedDB) | PROVEN (HTTP + browser offline reload) | Active SW controller, real PNG binaries HTTP 200, IndexedDB initialized, and full offline reload of `/?demo=1` ran cleanly with `#net-status-pill` (`"Offline mode"`) and `0` uncaught errors |
+| Explicit browser geolocation consent (`#geo-consent-modal`) & regional search bias (`KFC` vs `KFC Tokyo`) | PROVEN (logic + browser) | Verified zero geolocation calls before user allow (`0` → `1`), Photon reverse-geocode update (`Near Kampala, Uganda`), and unit-tested ranking boost overridden by explicit distant cities |
+| Verified Business Logo pipeline (`Wikidata P154` → official favicons → category SVG) | PROVEN (logic + DOM fallback) | Safe scheme validation and multi-tier fallback chain tested in Node and live Research Panel / Nearby / Toast |
+| Responsive zero-overlap HUD & expandable Research Panel bottom sheet (`1440px` down to `320px`) | PROVEN (browser screenshots + DOM geometry) | Verified `0` horizontal overflow at `768×1024`, `430×932`, `375×812`, `320×568`; `44 px` mobile controls; collapsible minimap `Hide`/`Show`; bottom sheet `438 px` → `715 px` |
+| Grouped destination autocomplete (`Photon`, `lang=en`), Nominatim fallback & rotating Overpass mirrors | PROVEN (API + logic + browser) | Verified Photon + timeout-guarded (`6500 ms`) Nominatim fallback and `stale-while-revalidate` spatial discovery |
+| Source-image pipeline & blank WebGL fallback (`src/image-pipeline.js`) | PROVEN (logic + browser) | Strictly separates crops, stitches equirectangular seam wrap, fetches `thumb_original_url`, and bypasses cleared WebGL framebuffers |
+| Exact dense 3D occlusion / unbadged vehicle years / private property ownership | NOT POSSIBLE (honestly) | Not fabricated from public Mapillary photos; bounded explicitly to factual open data |

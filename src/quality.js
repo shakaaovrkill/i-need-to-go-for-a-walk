@@ -1,16 +1,16 @@
-// Adaptive quality governor (no NPC counts — tunes character visual polish
-// and optional pedestrian-detection frequency so low-spec laptops stay smooth).
+// Lightweight adaptive performance governor (no NPCs, no character shadows).
+// Tunes visible marker density and preload eagerness for smooth panoramic browsing on low-spec laptops.
 // Pure logic: no browser dependencies.
 
 export const LEVELS = [
-  { name: 'Battery', shadows: 'core', clothDetail: false, pedestrianDetection: false, lookAround: false },
-  { name: 'Balanced', shadows: 'core', clothDetail: true, pedestrianDetection: false, lookAround: true },
-  { name: 'High', shadows: 'layered', clothDetail: true, pedestrianDetection: true, lookAround: true },
+  { name: 'Battery', maxMarkers: 4, preloadScale: 0.7 },
+  { name: 'Balanced', maxMarkers: 6, preloadScale: 0.85 },
+  { name: 'High', maxMarkers: 8, preloadScale: 1.0 },
 ];
 
-const SLOW_MS = 1000 / 26; // below ~26 fps: ease back
-const FAST_MS = 1000 / 50; // above ~50 fps: enable richer polish
-const IDLE_GAP_MS = 250; // ignore hidden-tab pauses
+const SLOW_MS = 1000 / 24;
+const FAST_MS = 1000 / 50;
+const IDLE_GAP_MS = 250;
 
 export class QualityGovernor {
   constructor({ start = 2, warmupMs = 2000 } = {}) {

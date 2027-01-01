@@ -1,9 +1,6 @@
-// Pure geographic & coordinate-transform utilities (no browser/library imports).
-// World coordinate convention (matches MapillaryJS topocentric ENU):
-//   +x = East (metres)
-//   +y = North (metres)
-//   +z = Up (metres)
-//   bearing = degrees clockwise from North (0 = N, 90 = E, 180 = S, 270 = W)
+// Pure geographic, spherical-distance, polygon, and spatial-tile utilities (zero DOM imports).
+// Bearing convention: degrees clockwise from North (0 = N, 90 = E, 180 = S, 270 = W).
+const EARTH_RADIUS_M = 6371000;
 const METRES_PER_DEGREE = 111320;
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
@@ -34,15 +31,7 @@ export function rotateToward(fromDeg, toDeg, maxStepDeg) {
   return normDeg(fromDeg + Math.sign(delta) * maxStepDeg);
 }
 
-/**
- * Convert geographic bearing (deg clockwise from North, character faces +Y)
- * into Three.js right-handed rotation around +Z (radians).
- */
-export function bearingToYawRad(bearingDeg) {
-  return -normDeg(bearingDeg) * RAD;
-}
-
-/** Move a point by metres east and north (accurate for city-block scales). */
+/** Move a point by metres east and north (accurate for neighbourhood scales). */
 export function offsetLngLat({ lng, lat }, east, north) {
   const cosLat = Math.max(0.05, Math.cos(lat * RAD));
   return {
@@ -57,7 +46,7 @@ export function ahead(from, bearing, distance) {
   return offsetLngLat(from, Math.sin(r) * distance, Math.cos(r) * distance);
 }
 
-/** Convert `{ lng, lat }` to metres `{ x: east, y: north }` relative to `origin`. */
+/** Convert `{ lng, lat }` to local metres `{ x: east, y: north }` relative to `origin`. */
 export function toMetres(origin, { lng, lat }) {
   const cosLat = Math.max(0.05, Math.cos(origin.lat * RAD));
   return {
@@ -71,19 +60,21 @@ export function fromMetres(origin, { x, y }) {
   return offsetLngLat(origin, x, y);
 }
 
-/** Combine origin-to-reference ENU offset with a local entity offset (no double transform). */
-export function localToReferenceEnu(originEnu, localPos, groundOffset = 0) {
-  return [
-    originEnu[0] + localPos.x,
-    originEnu[1] + localPos.y,
-    originEnu[2] + (localPos.z ?? 0) + groundOffset,
-  ];
+/** True great-circle Haversine distance in metres between two `{ lat, lng }` coordinates. */
+export function haversineMetres(a, b) {
+  const dLat = (b.lat - a.lat) * RAD;
+  const dLng = (b.lng - a.lng) * RAD;
+  const lat1 = a.lat * RAD;
+  const lat2 = b.lat * RAD;
+  const sinLat = Math.sin(dLat * 0.5);
+  const sinLng = Math.sin(dLng * 0.5);
+  const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Approximate distance in metres between two `{ lat, lng }` points. */
+/** Geographic distance helper (uses accurate Haversine calculation). */
 export function distanceMetres(a, b) {
-  const d = toMetres(a, b);
-  return Math.hypot(d.x, d.y);
+  return haversineMetres(a, b);
 }
 
 /** Bearing in degrees (0..360, clockwise from North) from point a to point b (metres). */
@@ -91,42 +82,49 @@ export function bearingBetween(a, b) {
   return normDeg(Math.atan2(b.x - a.x, b.y - a.y) * DEG);
 }
 
-/** Geographic bearing (deg) between two `{ lat, lng }` coordinates. */
+/** Initial geographic bearing (deg, 0..360) from `{ lat, lng }` a to b. */
 export function bearingBetweenLngLat(a, b) {
   return bearingBetween({ x: 0, y: 0 }, toMetres(a, b));
 }
 
-/** Unit forward & right vectors for a compass bearing (degrees clockwise from North). */
-export function axes(bearing) {
-  const r = bearing * RAD;
-  return {
-    fx: Math.sin(r), fy: Math.cos(r),
-    rx: Math.cos(r), ry: -Math.sin(r),
-  };
+/** Compact human-readable distance string (e.g. `42 m`, `500 m`, `1.2 km`). */
+export function formatDistance(metres) {
+  const m = Math.max(0, Number(metres) || 0);
+  if (m >= 1000) {
+    const km = m / 1000;
+    return Number.isInteger(km) ? `${km} km` : `${km.toFixed(1)} km`;
+  }
+  return `${Math.round(m)} m`;
 }
 
-/** Classify relative direction from `refBearing` to `edgeBearing` as left/straight/right/back. */
-export function classifyRelativeTurn(refBearing, edgeBearing) {
-  const delta = shortestAngleDelta(refBearing, edgeBearing);
-  if (Math.abs(delta) <= 42) return 'straight';
-  if (delta < -42 && delta >= -138) return 'left';
-  if (delta > 42 && delta <= 138) return 'right';
-  return 'back';
+/** Compass cardinal label for a bearing in degrees. */
+export function cardinalLabel(deg) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return dirs[Math.round(normDeg(deg) / 45) % 8];
 }
 
-/** Walking forward or back: pick the next or previous image along a sequence. */
-export function walkDirection(viewBearing, photoHeading, wantForward) {
-  const facingTravel = angleDiff(viewBearing, photoHeading) <= 90;
-  return facingTravel === wantForward ? 'next' : 'prev';
-}
-
-/** Read "lat, lng". Returns null if invalid. */
+/** Parse "lat, lng" strings. Returns null if invalid. */
 export function parseLatLng(text) {
-  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  const m = String(text ?? '').trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if (!m) return null;
   const lat = Number(m[1]);
   const lng = Number(m[2]);
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+/** Validate a user-entered coordinate string with explicit range errors. */
+export function validateCoordinateQuery(text) {
+  const m = String(text ?? '').trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return { looksLikeCoord: false, valid: false, coords: null, error: null };
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    return { looksLikeCoord: true, valid: false, coords: null, error: 'Latitude must be between -90 and 90.' };
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return { looksLikeCoord: true, valid: false, coords: null, error: 'Longitude must be between -180 and 180.' };
+  }
+  return { looksLikeCoord: true, valid: true, coords: { lat, lng }, error: null };
 }
 
 /** Convert `{ lat, lng }` + radius (metres) to Mapillary bbox `minLon,minLat,maxLon,maxLat`. */
@@ -137,7 +135,137 @@ export function bboxAround({ lat, lng }, radiusMetres) {
 }
 
 /**
- * Rank Mapillary images for comfortable street walking:
+ * Ray-casting point-in-polygon check.
+ * Ring vertices may be `{ lat, lng }` or `{ lat, lon }` (OSM Overpass geometry format).
+ */
+export function pointInPolygon(point, ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return false;
+  let inside = false;
+  const px = point.lng;
+  const py = point.lat;
+
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const xi = ring[i].lng ?? ring[i].lon;
+    const yi = ring[i].lat;
+    const xj = ring[j].lng ?? ring[j].lon;
+    const yj = ring[j].lat;
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) {
+      continue;
+    }
+    const intersects = ((yi > py) !== (yj > py))
+      && (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+/** Compute centroid `{ lat, lng }` of a polygon ring. */
+export function polygonCentroid(ring) {
+  if (!Array.isArray(ring) || ring.length === 0) return null;
+  let sumLat = 0;
+  let sumLng = 0;
+  let count = 0;
+  // Skip duplicate closing vertex if present.
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  const end = ring.length > 3
+    && first.lat === last.lat
+    && (first.lng ?? first.lon) === (last.lng ?? last.lon)
+    ? ring.length - 1
+    : ring.length;
+
+  for (let i = 0; i < end; i += 1) {
+    const lat = ring[i].lat;
+    const lng = ring[i].lng ?? ring[i].lon;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    sumLat += lat;
+    sumLng += lng;
+    count += 1;
+  }
+  return count > 0 ? { lat: sumLat / count, lng: sumLng / count } : null;
+}
+
+/** Approximate footprint area in square metres (used to pick the tightest enclosing building). */
+export function approxPolygonAreaM2(ring) {
+  const c = polygonCentroid(ring);
+  if (!c || ring.length < 3) return Infinity;
+  let area = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const p1 = toMetres(c, { lat: ring[i].lat, lng: ring[i].lng ?? ring[i].lon });
+    const next = ring[(i + 1) % ring.length];
+    const p2 = toMetres(c, { lat: next.lat, lng: next.lng ?? next.lon });
+    area += p1.x * p2.y - p2.x * p1.y;
+  }
+  return Math.abs(area) * 0.5;
+}
+
+/** Compute discrete spatial grid tile coordinates `{ tx, ty }` and key. */
+export function spatialTileCoords(coords, tileSizeDeg = 0.0015) {
+  const ty = Math.floor(coords.lat / tileSizeDeg);
+  const tx = Math.floor(coords.lng / tileSizeDeg);
+  return { tx, ty, key: `${tx}:${ty}` };
+}
+
+/** Return geographic bounding box `{ south, west, north, east, center }` for a tile. */
+export function tileBounds(tx, ty, tileSizeDeg = 0.0015) {
+  const south = ty * tileSizeDeg;
+  const north = south + tileSizeDeg;
+  const west = tx * tileSizeDeg;
+  const east = west + tileSizeDeg;
+  return {
+    tx,
+    ty,
+    key: `${tx}:${ty}`,
+    south,
+    west,
+    north,
+    east,
+    center: { lat: (south + north) * 0.5, lng: (west + east) * 0.5 },
+  };
+}
+
+/** Closest point on a tile box to `coords` (used for exact circular radius intersection). */
+function tileMinDistanceMetres(coords, bounds) {
+  const clampedLat = Math.max(bounds.south, Math.min(bounds.north, coords.lat));
+  const clampedLng = Math.max(bounds.west, Math.min(bounds.east, coords.lng));
+  return haversineMetres(coords, { lat: clampedLat, lng: clampedLng });
+}
+
+/**
+ * Return spatial tiles overlapping a circle of `radiusMetres` around `cameraCoords`,
+ * optionally intersected with an overall exploration zone so we NEVER query outside it.
+ * Sorted nearest-first so immediate surroundings always load before preloaded outer tiles.
+ */
+export function tilesIntersectingRadius(cameraCoords, radiusMetres, {
+  tileSizeDeg = 0.0015,
+  zoneOrigin = null,
+  zoneRadiusMetres = Infinity,
+} = {}) {
+  const dLat = radiusMetres / METRES_PER_DEGREE;
+  const dLng = radiusMetres / (METRES_PER_DEGREE * Math.max(0.05, Math.cos(cameraCoords.lat * RAD)));
+  const minTy = Math.floor((cameraCoords.lat - dLat) / tileSizeDeg);
+  const maxTy = Math.floor((cameraCoords.lat + dLat) / tileSizeDeg);
+  const minTx = Math.floor((cameraCoords.lng - dLng) / tileSizeDeg);
+  const maxTx = Math.floor((cameraCoords.lng + dLng) / tileSizeDeg);
+
+  const tiles = [];
+  for (let ty = minTy; ty <= maxTy; ty += 1) {
+    for (let tx = minTx; tx <= maxTx; tx += 1) {
+      const b = tileBounds(tx, ty, tileSizeDeg);
+      const distCam = tileMinDistanceMetres(cameraCoords, b);
+      if (distCam > radiusMetres) continue;
+      if (zoneOrigin && Number.isFinite(zoneRadiusMetres)) {
+        const distZone = tileMinDistanceMetres(zoneOrigin, b);
+        if (distZone > zoneRadiusMetres) continue;
+      }
+      tiles.push({ ...b, distFromCamera: distCam });
+    }
+  }
+  return tiles.sort((a, b) => a.distFromCamera - b.distFromCamera);
+}
+
+/**
+ * Rank Mapillary images for panoramic viewpoint exploration:
  *  1. Strongly prefer 360-degree panoramas (`is_pano`).
  *  2. Favour images belonging to richer, connected `sequence` runs.
  *  3. Prefer closer images to `target`.
@@ -159,7 +287,7 @@ export function rankImages(images, target) {
   return usable
     .map((img) => {
       const [lng, lat] = img.computed_geometry.coordinates;
-      const dist = distanceMetres(target, { lat, lng });
+      const dist = haversineMetres(target, { lat, lng });
       const seqCount = img.sequence ? (sequenceCounts.get(img.sequence) ?? 1) : 1;
       const hasPano = Boolean(img.is_pano);
       const seqBonus = Math.min(seqCount - 1, 25) * 3.0;

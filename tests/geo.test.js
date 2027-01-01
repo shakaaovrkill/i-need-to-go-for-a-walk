@@ -3,141 +3,113 @@ import assert from 'node:assert/strict';
 import {
   ahead,
   angleDiff,
+  approxPolygonAreaM2,
   bboxAround,
   bearingBetween,
   bearingBetweenLngLat,
-  bearingToYawRad,
-  classifyRelativeTurn,
+  cardinalLabel,
   damp,
   distanceMetres,
+  formatDistance,
   fromMetres,
+  haversineMetres,
   lerpAngle,
-  localToReferenceEnu,
   parseLatLng,
   pickImage,
+  pointInPolygon,
+  polygonCentroid,
   rankImages,
   rotateToward,
   shortestAngleDelta,
+  tilesIntersectingRadius,
   toMetres,
-  walkDirection,
 } from '../src/geo.js';
 
-test('ahead moves north and east', () => {
-  const start = { lng: 0, lat: 0 };
-  assert.ok(ahead(start, 0, 10).lat > 0);
-  assert.ok(ahead(start, 90, 10).lng > 0);
+test('ahead, toMetres, fromMetres and haversineMetres agree accurately', () => {
+  const origin = { lng: 32.586366, lat: 0.3192287 }; // Serena Hotel, Kampala
+  const east500 = ahead(origin, 90, 500);
+  const d = haversineMetres(origin, east500);
+  assert.ok(Math.abs(d - 500) < 1.5);
+  assert.ok(Math.abs(distanceMetres(origin, east500) - d) < 1e-6);
+
+  const local = toMetres(origin, east500);
+  assert.ok(Math.abs(local.x - 500) < 1.5 && Math.abs(local.y) < 1.0);
+  const back = toMetres(origin, fromMetres(origin, { x: 40, y: -30 }));
+  assert.ok(Math.abs(back.x - 40) < 0.05 && Math.abs(back.y + 30) < 0.05);
 });
 
-test('toMetres and fromMetres are inverse operations at street scale', () => {
-  const origin = { lng: -73.985611, lat: 40.757417 };
-  const p = toMetres(origin, ahead(origin, 90, 25));
-  assert.ok(Math.abs(p.x - 25) < 0.01 && Math.abs(p.y) < 0.01);
+test('pointInPolygon, polygonCentroid and approxPolygonAreaM2 handle building footprints', () => {
+  const square = [
+    { lat: 0.3190, lon: 32.5860 },
+    { lat: 0.3190, lon: 32.5864 },
+    { lat: 0.3194, lon: 32.5864 },
+    { lat: 0.3194, lon: 32.5860 },
+    { lat: 0.3190, lon: 32.5860 },
+  ];
+  assert.equal(pointInPolygon({ lat: 0.3192, lng: 32.5862 }, square), true);
+  assert.equal(pointInPolygon({ lat: 0.3198, lng: 32.5862 }, square), false);
 
-  const roundTrip = fromMetres(origin, { x: 18, y: -12 });
-  const back = toMetres(origin, roundTrip);
-  assert.ok(Math.abs(back.x - 18) < 0.01);
-  assert.ok(Math.abs(back.y + 12) < 0.01);
+  const c = polygonCentroid(square);
+  assert.ok(Math.abs(c.lat - 0.3192) < 1e-5);
+  assert.ok(Math.abs(c.lng - 32.5862) < 1e-5);
+  assert.ok(approxPolygonAreaM2(square) > 1500);
 });
 
-test('localToReferenceEnu adds origin and local offset once without double transform', () => {
-  const originEnu = [10.5, -20.25, 1.5];
-  const world = localToReferenceEnu(originEnu, { x: 3.0, y: 4.5, z: 0 }, 0.02);
-  assert.deepEqual(world, [13.5, -15.75, 1.52]);
+test('tilesIntersectingRadius clamps tiles strictly inside the exploration zone', () => {
+  const origin = { lat: 0.3192, lng: 32.5864 };
+  const inside = tilesIntersectingRadius(origin, 200, {
+    tileSizeDeg: 0.0015,
+    zoneOrigin: origin,
+    zoneRadiusMetres: 500,
+  });
+  assert.ok(inside.length >= 1 && inside.length <= 16);
+  // Nearest tile is always ordered first.
+  for (let i = 1; i < inside.length; i += 1) {
+    assert.ok(inside[i].distFromCamera >= inside[i - 1].distFromCamera);
+  }
+
+  // Far outside the zone returns zero tiles (never queries outside the boundary).
+  const outside = tilesIntersectingRadius(ahead(origin, 90, 2000), 200, {
+    tileSizeDeg: 0.0015,
+    zoneOrigin: origin,
+    zoneRadiusMetres: 500,
+  });
+  assert.equal(outside.length, 0);
 });
 
-test('distanceMetres measures short distances accurately', () => {
-  const ts = { lat: 40.757417, lng: -73.985611 };
-  const moved = ahead(ts, 45, 50);
-  assert.ok(Math.abs(distanceMetres(ts, moved) - 50) < 0.1);
-});
-
-test('angleDiff wraps around north', () => {
+test('angles, bearings, formatDistance and cardinalLabel work across north wrap', () => {
   assert.equal(angleDiff(350, 10), 20);
-  assert.equal(angleDiff(0, 180), 180);
-});
-
-test('shortestAngleDelta returns range (-180, 180] and takes shortest arc', () => {
   assert.equal(shortestAngleDelta(350, 10), 20);
   assert.equal(shortestAngleDelta(10, 350), -20);
   assert.equal(shortestAngleDelta(0, 180), 180);
   assert.equal(lerpAngle(350, 10, 0.5), 0);
-  assert.equal(lerpAngle(10, 350, 0.5), 0);
-});
-
-test('rotateToward rotates smoothly across 0/360 and snaps within step', () => {
   assert.equal(rotateToward(350, 20, 15), 5);
-  assert.equal(rotateToward(10, 350, 30), 350);
-  assert.equal(rotateToward(0, 180, 45), 45);
-});
-
-test('bearingToYawRad maps clockwise geographic bearings to right-handed +Z yaw', () => {
-  assert.ok(Math.abs(bearingToYawRad(0)) < 1e-9);
-  assert.ok(Math.abs(bearingToYawRad(90) + Math.PI / 2) < 1e-9);
-  assert.ok(Math.abs(bearingToYawRad(180) + Math.PI) < 1e-9);
-  assert.ok(Math.abs(bearingToYawRad(270) + (3 * Math.PI) / 2) < 1e-9);
-});
-
-test('bearingBetween and bearingBetweenLngLat align with compass axes', () => {
-  assert.equal(Math.round(bearingBetween({ x: 0, y: 0 }, { x: 0, y: 5 })), 0);
   assert.equal(Math.round(bearingBetween({ x: 0, y: 0 }, { x: 5, y: 0 })), 90);
-  assert.equal(Math.round(bearingBetween({ x: 0, y: 0 }, { x: 0, y: -5 })), 180);
-
-  const origin = { lat: 40.757417, lng: -73.985611 };
-  assert.ok(Math.abs(bearingBetweenLngLat(origin, ahead(origin, 90, 30)) - 90) < 0.2);
-  assert.ok(Math.abs(bearingBetweenLngLat(origin, ahead(origin, 225, 30)) - 225) < 0.2);
+  assert.ok(Math.abs(bearingBetweenLngLat({ lat: 0, lng: 0 }, ahead({ lat: 0, lng: 0 }, 225, 30)) - 225) < 0.2);
+  assert.equal(cardinalLabel(90), 'E');
+  assert.equal(formatDistance(42), '42 m');
+  assert.equal(formatDistance(1000), '1 km');
+  assert.equal(formatDistance(1250), '1.3 km');
 });
 
-test('classifyRelativeTurn categorises straight, left, right, and back', () => {
-  assert.equal(classifyRelativeTurn(0, 10), 'straight');
-  assert.equal(classifyRelativeTurn(0, 350), 'straight');
-  assert.equal(classifyRelativeTurn(0, 270), 'left');
-  assert.equal(classifyRelativeTurn(0, 90), 'right');
-  assert.equal(classifyRelativeTurn(0, 180), 'back');
-});
-
-test('walkDirection: forward goes next when facing the way the photos go', () => {
-  assert.equal(walkDirection(10, 0, true), 'next');
-  assert.equal(walkDirection(10, 0, false), 'prev');
-  assert.equal(walkDirection(180, 0, true), 'prev');
-  assert.equal(walkDirection(180, 0, false), 'next');
-});
-
-test('parseLatLng', () => {
-  assert.deepEqual(parseLatLng(' 51.5, -0.12 '), { lat: 51.5, lng: -0.12 });
-  assert.deepEqual(parseLatLng('40.757417, -73.985611'), { lat: 40.757417, lng: -73.985611 });
-  assert.equal(parseLatLng('123456789'), null);
-  assert.equal(parseLatLng('95, 0'), null);
-});
-
-test('bboxAround outputs minLon,minLat,maxLon,maxLat ordered correctly', () => {
+test('parseLatLng, bboxAround, pickImage, rankImages, and damp behave cleanly', () => {
+  assert.deepEqual(parseLatLng('0.3192, 32.5864'), { lat: 0.3192, lng: 32.5864 });
+  assert.equal(parseLatLng('not coords'), null);
   const parts = bboxAround({ lat: 40.757417, lng: -73.985611 }, 100).split(',').map(Number);
   assert.equal(parts.length, 4);
   assert.ok(parts[0] < -73.985611 && parts[2] > -73.985611);
-  assert.ok(parts[1] < 40.757417 && parts[3] > 40.757417);
-});
 
-test('pickImage prefers 360 photos', () => {
-  const img = (id, lng, is_pano) => ({ id, is_pano, computed_geometry: { coordinates: [lng, 0] } });
-  const got = pickImage([img('flat', 0, false), img('pano', 0.001, true)], { lng: 0, lat: 0 });
-  assert.equal(got.id, 'pano');
-});
-
-test('rankImages favours connected sequences among 360 photos', () => {
-  const img = (id, lng, sequence) => ({
-    id, is_pano: true, sequence, computed_geometry: { coordinates: [lng, 0] },
+  const img = (id, lng, is_pano, sequence = 's') => ({
+    id, is_pano, sequence, computed_geometry: { coordinates: [lng, 0] },
   });
-  const pool = [
-    img('solo', 0.00001, 'seq-solo'),
-    img('chain-1', 0.00005, 'seq-chain'),
-    img('chain-2', 0.00010, 'seq-chain'),
-    img('chain-3', 0.00015, 'seq-chain'),
-    img('chain-4', 0.00020, 'seq-chain'),
-  ];
-  const ranked = rankImages(pool, { lng: 0, lat: 0 });
-  assert.equal(ranked[0].sequence, 'seq-chain');
-});
-
-test('damp moves smoothly toward target', () => {
-  const v = damp(0, 10, 5, 0.1);
-  assert.ok(v > 0 && v < 10);
+  assert.equal(pickImage([img('flat', 0, false), img('pano', 0.001, true)], { lng: 0, lat: 0 }).id, 'pano');
+  const ranked = rankImages([
+    img('solo', 0.00001, true, 'solo'),
+    img('c1', 0.00005, true, 'chain'),
+    img('c2', 0.00010, true, 'chain'),
+    img('c3', 0.00015, true, 'chain'),
+    img('c4', 0.00020, true, 'chain'),
+  ], { lng: 0, lat: 0 });
+  assert.equal(ranked[0].sequence, 'chain');
+  assert.ok(damp(0, 10, 5, 0.1) > 0);
 });

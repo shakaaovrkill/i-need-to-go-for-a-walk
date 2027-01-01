@@ -1,33 +1,17 @@
 # Plan
-Status legend: `[x]` done & verified in Node/API, `[~]` implemented / needs real-browser visual check, `[ ]` planned.
+Status legend: `[x]` done & verified in Node/browser, `[~]` implemented / requires real WebGPU hardware or physical mobile device verification, `[ ]` planned.
 
-## Phase 1: Seamless Starting Experience
-- [x] 1.1 Centralised config (`src/config.js`) with Times Square default (`40.757417, -73.985611`), owner's public Mapillary client token, and expanding 360° connected-sequence search.
-- [x] 1.2 Guarded `StartupController` (`src/startup.js`) preventing duplicate launches and ensuring clean **Try Times Square again** retry teardown.
-- [x] 1.3 Clear distinction between **Live street** and **Offline demo street** fallback.
-- [~] 1.4 Verify Times Square auto-launch in an incognito GitHub Pages browser session and tune default camera height.
+## Phases 1–7 (Foundation, Bounded Zones, Discovery, Research Panel, Visual Intelligence v5)
+- [x] Phases 1–7 completed and preserved (Times Square + Offline Demo Avenue, circular `ExplorationZone`, Photon + Nominatim search, Overpass SWR mirrors, floating discovery tags, clean Selection Mode, `image-pipeline.js`, `PaddleOCR PP-OCRv6` + `Tesseract.js@5`, 3-identity Vehicle Engine, `ResearchPanel` + Deep Dig, `SavedDiscoveriesStore`, `LearningStore`).
 
-## Phase 2: Autonomous Companion Movement & Physics
-- [x] 2.1 Removed NPC crowd system (`src/npc.js`, `tests/npc.test.js`) and manual virtual joystick (`src/controls.js`).
-- [x] 2.2 Fixed-substep `WalkerPhysics` (`src/physics.js`) with `1.08 m/s` relaxed pace, smooth accel/decel, shortest-arc turning, and distance-locked `stridePhase` (zero foot sliding).
-- [x] 2.3 Pure 9-state `WalkerAI` (`src/walker-ai.js`) driving natural strolling, look-around glances, intersection pauses, turning acknowledgements, and subtle pedestrian reactions.
-- [x] 2.4 Audited ENU coordinate & yaw math (`src/geo.js`, `src/world-layer.js`) with unit tests.
-- [~] 2.5 Visual inspection of foot contact, turning, and MapillaryJS transition smoothness across 30/60/120 FPS in a real browser.
+## Phase 8: Staged AI Registry, Installable PWA, Verified Logos & Responsive UX
+- [x] 8.1 Installable PWA shell & multi-layer caching (`manifest.json`, SVG/PNG icons, `service-worker.js`, `offline.html`, `src/sw-policy.js`, `src/idb-store.js` with 8 IndexedDB stores, `src/pwa.js`).
+- [x] 8.2 Sequential staged AI registry & telemetry (`src/model-registry.js`): single-flight deduplication, pinned `Qwen3-VL-2B-Instruct-ONNX` (`5dc9194ba42fa62c2f1440d98a71f7cd5280afe2`, ~1.38 GB q4f16), weight caching decoupled from GPU/WASM session allocation, non-destructive `Clear AI model cache (keeps saves)`.
+- [x] 8.3 Verified multi-tier Business Logo Pipeline (`src/business-intel.js`, `src/research-panel.js`): `Wikidata P154` → official site favicons → category SVG fallback across Research Panel, discovery toast, Nearby Places, and Search.
+- [x] 8.4 Explicit Geolocation Consent & Local Search Bias (`src/location-service.js`, `src/places.js`): non-nagging `#geo-consent-modal`, Photon reverse geocoding, local-area prioritization overridden by explicit distant city queries (`KFC` vs `KFC Tokyo`).
+- [x] 8.5 Redesigned multi-stage loader, formal `--z-*` CSS stack, collapsible minimap, expandable mobile bottom sheet (`Half`/`Full`), and zero-overlap responsive rules verified at `1440×900`, `768×1024`, `430×932`, `375×812`, `320×568` + offline reload (`97/97` tests passing, 0 JS errors).
+- [~] 8.6 Real WebGPU Qwen3-VL-2B (~1.38 GB) download/inference & iOS/Android standalone installation check on physical devices (headless Chromium runs CPU SwiftShader without WebGPU).
 
-## Phase 3: Cinematic Intro & Major Intersections
-- [x] 3.1 `CinematicIntro` (`src/cinematic.js`) using supported MapillaryJS `setZoom()`/`setCenter()` calls, cancellable by drag or **Skip intro**.
-- [x] 3.2 OpenStreetMap Overpass major-intersection detector (`src/roads.js`) cached per ~110 m tile, deduplicated once per junction, with documented Mapillary spatial-branch fallback.
-- [x] 3.3 Conversational *"Which way should we go?"* prompt showing only genuine Mapillary navigation edges (`Left`, `Straight ahead`, `Right`).
-- [~] 3.4 Observe live intersection prompts and Overpass behavior while strolling Times Square in a real browser.
-
-## Phase 4: Character & Real-Pedestrian Awareness
-- [x] 4.1 Upgraded single ~1.75 m articulated companion (`src/person.js`) with procedural woven fabric textures, layered contact shadows, and 4 `AnimationClip`s (`Idle`, `Walk`, `LookAround`, `Wave`).
-- [x] 4.2 Zero-dependency Mapillary MVT protobuf decoder (`src/pedestrians.js`) using real `human--person--*` / `human--rider--*` detections for subtle sidestepping, slowing, and brief waves (with toggle + documented 2D monocular limitations).
-- [x] 4.3 3-level NPC-free `QualityGovernor` (`Battery`, `Balanced`, `High`) in `src/quality.js`.
-- [ ] 4.4 Optional CC0 Quaternius `.glb` drop-in (`CONFIG.characterModelUrl`) and character customiser UI.
-
-## Phase 5: Future Exploration Polish (hooks ready in `CONFIG.features` & `Game.on()`)
-- [ ] 5.1 Curated city/street switcher expanding `CONFIG.locations`.
-- [ ] 5.2 Subtle procedural footsteps and ambient street sound (`audio.js` subscribing to `Game.on('step')`).
-- [ ] 5.3 Lightweight route journal / discoveries subscribing to `Game.on('image')`.
-- [ ] 5.4 Subtle day/night grading and weather ambiance.
+## Phase 9: Future Polish
+- [ ] 9.1 Multi-language on-demand OCR pack selector (French/Swahili/Spanish).
+- [ ] 9.2 Sync verified Google AI Studio workspace back to GitHub.

@@ -3,6 +3,31 @@
 // so visitors never need to create an account or paste a token.
 // NEVER place a private client secret here or anywhere in the repository.
 
+/**
+ * Separated exploration-boundary vs local building-discovery settings.
+ * - `defaultRadius` / `allowedRadii`: overall geographical boundary around the destination (metres).
+ * - `buildingDiscoveryRadius`: how close the camera viewpoint must be to discover an establishment.
+ * - `buildingPreloadRadius`: how far around the camera tiles are preloaded and cached ahead of time.
+ */
+export const EXPLORATION_SETTINGS = {
+  defaultRadius: 500,
+
+  allowedRadii: [
+    250,
+    500,
+    1000,
+    2000,
+  ],
+
+  buildingDiscoveryRadius: 75,
+
+  buildingPreloadRadius: 200,
+
+  automaticDiscovery: true,
+
+  requireCameraVisibility: true,
+};
+
 export const CONFIG = {
   appName: 'I Need To Go For A Walk',
 
@@ -10,7 +35,7 @@ export const CONFIG = {
   // Visitors use this automatically; ?token=... may still override during testing.
   mapillaryToken: 'MLY|30243378765349029|efeae6e424458729d69c0b971ff1e01e',
 
-  // Default starting location loaded automatically when the app opens.
+  // Default destination loaded automatically when the app opens.
   defaultLocation: {
     id: 'times-square',
     name: 'Times Square, New York City',
@@ -19,7 +44,7 @@ export const CONFIG = {
     lng: -73.985611,
   },
 
-  // Expandable list of curated locations for future exploration.
+  // Quick curated destinations for effortless neighbourhood exploration.
   locations: [
     {
       id: 'times-square',
@@ -28,75 +53,106 @@ export const CONFIG = {
       lat: 40.757417,
       lng: -73.985611,
     },
+    {
+      id: 'serena-kampala',
+      name: 'Serena Hotel, Kampala',
+      shortName: 'Serena Hotel, Kampala',
+      lat: 0.3192287,
+      lng: 32.586366,
+    },
+    {
+      id: 'bank-of-uganda',
+      name: 'Bank of Uganda, Kampala',
+      shortName: 'Bank of Uganda',
+      lat: 0.31376,
+      lng: 32.58094,
+    },
   ],
 
-  // Expanding search radii (metres) used when locating connected 360° street views.
-  searchRadiiMetres: [55, 110, 190, 320],
+  // Expanding search radii (metres) used when locating the best viewpoint facing a destination.
+  searchRadiiMetres: [70, 140, 260, 460],
   searchResultLimit: 250,
+  nearbyViewpointLimit: 180,
 
-  // Optional CC0 rigged GLB character (e.g. Quaternius Universal Base Characters).
-  // Set to a local path such as 'assets/characters/companion.glb' once added.
-  // When null (or unreachable), the built-in articulated human companion is used.
-  characterModelUrl: null,
+  // Best-viewpoint scoring preferences (facing target at a comfortable distance beats hugging a wall).
+  viewpoint: {
+    idealMinDistanceM: 14,
+    idealMaxDistanceM: 65,
+    maxPreferredDistanceM: 140,
+  },
 
-  // MapillaryJS viewer configuration.
+  // Contextual selection scanner modes & multi-scale OCR defaults.
+  scanner: {
+    defaultContextMode: 'expanded',
+    contextModes: {
+      focused: { label: 'Focused', expandFactor: 1.15, description: 'Tight selection with small margin' },
+      expanded: { label: 'Expanded', expandFactor: 1.85, description: 'Inspects nearby related text & signage' },
+      full: { label: 'Full context', expandFactor: 2.6, description: 'Broad surrounding area for campaigns & storefronts' },
+    },
+    ocrScales: [1.0, 1.75, 2.5],
+    minReadableSharpness: 8,
+  },
+
+  // MapillaryJS viewer settings (no simulated walking; smooth viewpoint transitions).
+  // Disable background CacheComponent speculative flooding so active viewpoints
+  // and navigation tiles do not compete for sockets or hit 15s XHR timeouts on CDN edges.
   viewer: {
-    transitionMode: 'default', // uses native 3D transitions when supported
+    transitionMode: 'default',
     imageTiling: true,
-    cameraHeightDefault: 2.0,
-    cameraHeightMin: 1.0,
-    cameraHeightMax: 4.0,
+    crossfadeMs: 240,
+    cacheComponent: false,
+    moveRetryDelayMs: 350,
   },
 
-  // Companion physical movement & framing parameters (metres / seconds).
-  walker: {
-    heightMetres: 1.75,
-    followDistance: 4.8, // comfortable companion distance ahead of the camera
-    cruiseSpeed: 1.08, // relaxed human walking pace (0.9 - 1.2 m/s)
-    minSpeed: 0.45,
-    accel: 1.15, // m/s^2 smooth start
-    decel: 1.55, // m/s^2 smooth stop
-    turnRateDeg: 118, // deg/s natural human turning
-    strideLength: 1.38, // metres per full 2-step gait cycle (prevents foot sliding)
-    stepIntervalSec: 4.2, // relaxed cadence between photo steps while strolling
-    maxLateralOffset: 1.25, // max gentle sidestep (metres) around a detected pedestrian
-    introDurationSec: 4.2, // concise cinematic arrival sequence
+  // Free public geographical APIs for destination search & building/business discovery.
+  places: {
+    // Photon (komoot) is explicitly built for live type-as-you-go OSM autocomplete (CORS *).
+    photonUrl: 'https://photon.komoot.io/api/',
+    // Nominatim is used ONLY as an explicit-submit fallback (never live autocomplete).
+    nominatimUrl: 'https://nominatim.openstreetmap.org/search',
+    // Multi-mirror Overpass pool avoids single-server 406/429 outages.
+    overpassMirrors: [
+      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass.private.coffee/api/interpreter',
+    ],
+    overpassUrl: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    tileSizeDeg: 0.0015, // ~167 m latitude tiles for incremental spatial loading
+    cacheTtlMs: 30 * 60 * 1000, // 30 minutes
+    minRequestIntervalMs: 850,
+    maxConcurrentRequests: 2,
+    requestTimeoutMs: 10000,
+    buildingSnapMetres: 16,
+    edgeWarningRatio: 0.18,
+    edgeWarningMinMetres: 45,
+    autocompleteDebounceMs: 280,
+    autocompleteMinChars: 2,
   },
 
-  // Road classification (OpenStreetMap Overpass API) for major-intersection prompts.
-  roads: {
-    enabled: true,
-    overpassUrl: 'https://overpass-api.de/api/interpreter',
-    queryRadiusMetres: 110,
-    intersectionMatchMetres: 28,
-    minMajorCooldownMetres: 26, // avoid re-asking repeatedly near the same junction
+  // Free public research APIs (all CORS-enabled with origin=*).
+  research: {
+    wikidataApi: 'https://www.wikidata.org/w/api.php',
+    wikipediaApi: 'https://en.wikipedia.org/w/api.php',
+    minEntityMatchScore: 0.34, // discard unrelated generic results below threshold
   },
 
-  // Subtle pedestrian awareness via Mapillary image detections (human--person--*).
-  pedestrians: {
-    enabled: true,
-    maxDistMetres: 9.0,
-    closeDistMetres: 4.6,
-    veryCloseDistMetres: 2.8,
-    corridorHalfWidth: 1.35,
-  },
-
-  // Reserved hooks for future modules.
-  features: {
-    audio: false,
-    missions: false,
-    weather: false,
-    dayNight: false,
-    characterCustomiser: false,
-    minimap: false,
+  // Progressive discovery camera matching parameters.
+  discovery: {
+    notifyHalfFovDeg: 46,
+    markerHalfFovDeg: 68,
+    maxVisibleMarkers: 8,
+    horizontalFovDeg: 92,
+    verticalFovDeg: 60,
   },
 };
 
 export const PREF_KEYS = {
-  cameraHeight: 'cameraHeight',
-  pedestrianAwareness: 'pedestrianAwareness',
-  introEnabled: 'introEnabled',
-  appearance: 'characterAppearance',
+  explorationRadius: 'explorationRadius',
+  discoveryRadius: 'buildingDiscoveryRadius',
+  automaticDiscovery: 'automaticDiscovery',
+  requireCameraVisibility: 'requireCameraVisibility',
+  contextMode: 'scannerContextMode',
 };
 
 /** Safely read a saved preference from localStorage (returns fallback in Node/private mode). */

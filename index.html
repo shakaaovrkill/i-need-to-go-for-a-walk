@@ -4,7 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>I Need To Go For A Walk</title>
-  <meta name="description" content="Accompany an autonomous companion on a leisurely walk through real-world city streets.">
+  <meta name="description" content="Explore bounded real-world neighbourhoods through 360° viewpoints, highlight buildings, billboards, or vehicles, and research public information progressively.">
+  <meta name="theme-color" content="#0c1016">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Walk Explorer">
+  <meta property="og:title" content="I Need To Go For A Walk">
+  <meta property="og:description" content="Explore bounded real-world neighbourhoods through 360° viewpoints, highlight buildings, billboards, or vehicles, and research public information progressively.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
@@ -13,129 +23,402 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/",
       "mapillary-js": "https://cdn.jsdelivr.net/npm/mapillary-js@4.1.2/dist/mapillary.module.js"
     }
   }
   </script>
 </head>
 <body>
-  <div id="viewer" aria-label="Street view"></div>
+  <div id="viewer" aria-label="Panoramic street view"></div>
+  <div id="transition-veil" class="transition-veil" aria-hidden="true"></div>
 
-  <!-- Atmospheric loading & error screen (no credential prompt for normal visitors) -->
+  <!-- Camera-aware floating discovery tags for nearby known establishments -->
+  <div id="markers-layer" class="markers-layer" aria-label="Discoverable known buildings"></div>
+
+  <!-- Temporary interactive selection & mask canvas -->
+  <canvas id="selection-canvas" class="selection-canvas" hidden aria-label="Draw to select an object to research"></canvas>
+
+  <!-- Global Offline / Update Status Banners (Layer 7) -->
+  <div id="net-status-pill" class="net-status-pill mono" role="status" hidden>Offline mode</div>
+  <div id="sw-update-banner" class="sw-update-banner" role="status" hidden>
+    <span>A newer app version is ready.</span>
+    <div class="sw-update-actions">
+      <button type="button" id="btn-sw-reload" class="btn-chip primary-chip">Reload</button>
+      <button type="button" id="btn-sw-dismiss" class="btn-chip">Later</button>
+    </div>
+  </div>
+
+  <!-- Atmospheric Launch, Search & Multi-Stage Loading Screen (Layer 8) -->
   <main id="launch" class="launch" role="dialog" aria-labelledby="launch-title">
     <div class="launch-card">
-      <p class="launch-kicker" id="launch-location">Times Square, New York City</p>
-      <h1 id="launch-title">I Need To Go For A Walk</h1>
-      <p class="launch-coords mono" id="launch-coords">40.7574° N · 73.9856° W</p>
+      <div class="launch-brand">
+        <img src="icons/icon.svg" alt="" class="launch-brand-icon" width="42" height="42">
+        <div class="launch-brand-copy">
+          <div class="launch-kicker-row">
+            <p class="launch-kicker" id="launch-location">Times Square, New York City</p>
+            <span id="launch-tier-badge" class="rp-badge badge-unverified">Initializing</span>
+          </div>
+          <h1 id="launch-title">I Need To Go For A Walk</h1>
+        </div>
+      </div>
+
+      <p class="launch-coords mono" id="launch-coords">40.7574° N · 73.9856° W · 500 m exploration zone</p>
 
       <div id="launch-progress" class="progress-wrap">
-        <div class="progress-track" aria-hidden="true">
-          <div class="progress-bar"></div>
+        <div class="launch-progress-head">
+          <span id="launch-progress-label" class="launch-status" role="status">Finding a clear view of Times Square…</span>
+          <span id="launch-progress-pct" class="mono launch-pct">12%</span>
         </div>
-        <p class="launch-status" id="launch-status" role="status">Finding a clear view of Times Square…</p>
+        <div class="progress-track" aria-hidden="true">
+          <div id="launch-overall-bar" class="progress-bar determinate" style="width: 12%"></div>
+        </div>
+        <p class="launch-status-sub" id="launch-status">Preparing street imagery and local text recognition…</p>
+
+        <ul id="launch-stages" class="launch-stages" aria-label="Startup initialization stages">
+          <li id="stage-app" class="launch-stage status-loading">
+            <span class="stage-dot" aria-hidden="true">…</span>
+            <div class="stage-copy">
+              <strong>App &amp; street imagery</strong>
+              <span class="stage-detail">Loading street panorama &amp; places…</span>
+            </div>
+          </li>
+          <li id="stage-ocr" class="launch-stage status-pending">
+            <span class="stage-dot" aria-hidden="true">○</span>
+            <div class="stage-copy">
+              <strong>Primary OCR · PaddleOCR PP-OCRv6</strong>
+              <span class="stage-detail">Queued</span>
+            </div>
+          </li>
+          <li id="stage-qwen" class="launch-stage status-pending">
+            <span class="stage-dot" aria-hidden="true">○</span>
+            <div class="stage-copy">
+              <strong>Advanced Vision · Qwen3-VL-2B</strong>
+              <span class="stage-detail">Evaluated after core readiness</span>
+            </div>
+          </li>
+          <li id="stage-warmup" class="launch-stage status-pending">
+            <span class="stage-dot" aria-hidden="true">○</span>
+            <div class="stage-copy">
+              <strong>Cache verify &amp; warm-up</strong>
+              <span class="stage-detail">Waiting…</span>
+            </div>
+          </li>
+        </ul>
+
+        <div id="launch-lightweight-row" class="launch-lightweight-row" hidden>
+          <button type="button" id="btn-lightweight" class="btn btn-primary">Explore now (Core Ready)</button>
+        </div>
       </div>
 
       <p class="launch-error" id="launch-error" role="alert" hidden></p>
 
       <div id="launch-actions" class="launch-actions" hidden>
-        <button type="button" id="btn-retry" class="btn btn-primary">Try Times Square again</button>
-        <button type="button" id="btn-demo" class="btn btn-ghost">Enter offline demo street</button>
+        <button type="button" id="btn-retry" class="btn btn-primary">Try again</button>
+        <button type="button" id="btn-demo" class="btn btn-ghost">Explore offline demo zone</button>
       </div>
 
-      <p class="launch-credit">Real-world imagery by Mapillary contributors (CC BY-SA 4.0) · Roads © OpenStreetMap</p>
+      <form id="launch-search-form" class="launch-search" hidden>
+        <label class="sr-only" for="launch-search-input">Search for a destination</label>
+        <input id="launch-search-input" type="search" placeholder="Search e.g. Serena Hotel, Kampala" autocomplete="off">
+        <button type="submit" class="btn-chip">Find</button>
+        <button type="button" id="launch-use-location" class="btn-chip" title="Prioritise results near your city">Near me</button>
+      </form>
+      <div id="launch-search-results" class="search-results" hidden></div>
+
+      <p class="launch-credit">Imagery by Mapillary contributors (CC BY-SA 4.0) · Places &amp; buildings © OpenStreetMap · Public info © Wikidata</p>
     </div>
   </main>
 
-  <!-- Minimal exploration HUD -->
+  <!-- Clean Exploration & Visual Research HUD -->
   <div id="hud" class="hud" hidden>
-    <!-- Top-left location, mode clarity & compass readout -->
+    <!-- Top-left destination, active zone, compass, discovery readout & Save button -->
     <header class="hud-location">
-      <div class="hud-place" id="hud-place">Times Square, NYC</div>
-      <div class="hud-meta mono">
-        <span id="hud-mode">Live street</span>
-        <span aria-hidden="true">·</span>
-        <span id="hud-heading">N · 000°</span>
-        <span aria-hidden="true">·</span>
-        <span id="hud-distance">0 m</span>
+      <div class="hud-location-info">
+        <div class="hud-place" id="hud-place">Times Square, NYC</div>
+        <div class="hud-meta mono">
+          <span id="hud-mode">Live street</span>
+          <span aria-hidden="true">·</span>
+          <span id="hud-zone">500 m zone</span>
+          <span aria-hidden="true">·</span>
+          <span id="hud-heading">N · 000°</span>
+          <span aria-hidden="true">·</span>
+          <span id="hud-discovered">0 discovered</span>
+        </div>
       </div>
+      <button type="button" id="hud-save-btn" class="hud-save-btn" aria-label="Save current location and research" title="Save discovery">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"></path>
+        </svg>
+      </button>
     </header>
 
-    <!-- Top-right collapsible settings drawer -->
+    <!-- Top-right Select, Nearby, Search, Settings (Dock on Mobile) -->
     <div class="hud-controls-anchor">
-      <button type="button" id="drawer-toggle" class="drawer-toggle" aria-expanded="false" aria-controls="drawer">
-        Controls
-      </button>
+      <div class="hud-top-actions">
+        <button type="button" id="select-toggle" class="drawer-toggle select-trigger" aria-pressed="false">
+          Select
+        </button>
+        <button type="button" id="nearby-toggle" class="drawer-toggle" aria-expanded="false" aria-controls="nearby-panel">
+          Nearby
+        </button>
+        <button type="button" id="search-open-btn" class="drawer-toggle" aria-haspopup="dialog" aria-expanded="false">
+          Search
+        </button>
+        <button type="button" id="drawer-toggle" class="drawer-toggle" aria-expanded="false" aria-controls="drawer">
+          Settings
+        </button>
+      </div>
 
-      <section id="drawer" class="drawer" hidden aria-label="Exploration settings">
-        <div class="drawer-row">
-          <span class="drawer-label">Pedestrian awareness</span>
-          <label class="switch">
-            <input id="pedToggle" type="checkbox" checked>
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
+      <!-- Compact Selection Mode & Context Toolbar -->
+      <div id="selection-toolbar" class="selection-toolbar" role="toolbar" aria-label="Selection tools" hidden>
+        <button type="button" class="seg-btn active" data-mode="rectangle">Box</button>
+        <button type="button" class="seg-btn" data-mode="freehand">Freehand</button>
+        <button type="button" class="seg-btn" data-mode="polygon">Lasso</button>
+        <button type="button" class="seg-btn" data-mode="brush">Brush</button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" class="seg-btn" data-ctx="focused" title="Tight selection only">Focused</button>
+        <button type="button" class="seg-btn active" data-ctx="expanded" title="Include nearby related text and signage">Expanded</button>
+        <button type="button" class="seg-btn" data-ctx="full" title="Inspect broad surrounding campaign context">Full</button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" id="sel-toolbar-cancel" class="seg-btn">Cancel</button>
+      </div>
+
+      <!-- Nearby Places Discovery Panel -->
+      <section id="nearby-panel" class="drawer nearby-panel" role="dialog" aria-label="Nearby places in exploration zone" hidden>
+        <div class="drawer-slider-head">
+          <span class="drawer-label">Nearby in zone</span>
+          <span id="nearby-count" class="mono drawer-value">0</span>
+        </div>
+        <div id="nearby-filters" class="nearby-filters" role="group" aria-label="Filter nearby places">
+          <button type="button" class="seg-btn active" data-filter="all">All</button>
+          <button type="button" class="seg-btn" data-filter="institution">Public</button>
+          <button type="button" class="seg-btn" data-filter="landmark">Landmarks</button>
+          <button type="button" class="seg-btn" data-filter="hotel">Hotels</button>
+          <button type="button" class="seg-btn" data-filter="dining">Dining</button>
+          <button type="button" class="seg-btn" data-filter="shopping">Shopping</button>
+          <button type="button" class="seg-btn" data-filter="business">Business</button>
+        </div>
+        <ul id="nearby-list" class="search-list nearby-list"></ul>
+      </section>
+
+      <!-- Destination Search Popover -->
+      <section id="search-panel" class="drawer search-panel" role="dialog" aria-label="Search destination" hidden>
+        <form id="dest-search-form" class="search-form">
+          <label class="sr-only" for="dest-search-input">Destination name or coordinates</label>
+          <input id="dest-search-input" type="search" placeholder="e.g. KFC, Serena Hotel Kampala, 0.31, 32.58" autocomplete="off">
+          <button type="submit" class="btn-chip primary-chip">Go</button>
+        </form>
+        <div class="search-region-row">
+          <span id="search-region-chip" class="search-region-chip mono">Global priority</span>
+          <div class="search-region-actions">
+            <button type="button" id="btn-use-location" class="btn-chip">Use my location</button>
+            <button type="button" id="btn-clear-region" class="btn-chip" hidden>Clear</button>
+          </div>
+        </div>
+        <p id="dest-search-status" class="search-status" role="status" hidden></p>
+        <ul id="dest-search-results" class="search-list"></ul>
+        <div class="drawer-divider"></div>
+        <div class="drawer-group">
+          <span class="drawer-label">Quick destinations</span>
+          <div class="drawer-btn-col">
+            <button type="button" id="preset-ts" class="btn-chip align-left">Times Square, New York City</button>
+            <button type="button" id="preset-kampala" class="btn-chip align-left">Serena Hotel, Kampala</button>
+            <button type="button" id="preset-bou" class="btn-chip align-left">Bank of Uganda, Kampala</button>
+            <button type="button" id="preset-demo" class="btn-chip align-left">Offline Demo Avenue</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Exploration Zone, AI Models & PWA Settings Drawer -->
+      <section id="drawer" class="drawer settings-drawer" hidden aria-label="Exploration settings">
+        <div class="drawer-group">
+          <div class="drawer-slider-head">
+            <span class="drawer-label">Exploration radius</span>
+            <span id="radius-out" class="mono drawer-value">500 m</span>
+          </div>
+          <div id="radius-choices" class="segmented" role="group" aria-label="Exploration radius">
+            <button type="button" class="seg-btn" data-radius="250">250 m</button>
+            <button type="button" class="seg-btn active" data-radius="500">500 m</button>
+            <button type="button" class="seg-btn" data-radius="1000">1 km</button>
+            <button type="button" class="seg-btn" data-radius="2000">2 km</button>
+          </div>
         </div>
 
         <label class="drawer-slider">
           <div class="drawer-slider-head">
-            <span class="drawer-label">Camera height</span>
-            <output id="heightOut" class="mono drawer-value">2.0 m</output>
+            <span class="drawer-label">Discovery proximity</span>
+            <output id="discoveryRadiusOut" class="mono drawer-value">75 m</output>
           </div>
-          <input id="height" type="range" min="1" max="4" step="0.1" value="2">
+          <input id="discoveryRadius" type="range" min="35" max="150" step="5" value="75">
         </label>
+
+        <div class="drawer-row">
+          <span class="drawer-label">Automatic discovery</span>
+          <label class="switch">
+            <input id="autoDiscoverToggle" type="checkbox" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="drawer-row">
+          <span class="drawer-label">Require camera visibility</span>
+          <label class="switch">
+            <input id="visibilityToggle" type="checkbox" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="drawer-divider"></div>
+
+        <button type="button" id="open-saved-btn" class="btn-chip align-left">Open saved discoveries</button>
 
         <div class="drawer-divider"></div>
 
         <div class="drawer-group">
-          <span class="drawer-label">Switch street</span>
-          <div class="drawer-btn-row">
-            <button type="button" id="switch-ts" class="btn-chip">Times Square</button>
-            <button type="button" id="switch-demo" class="btn-chip">Demo Street</button>
+          <div class="drawer-slider-head">
+            <span class="drawer-label">AI models &amp; storage</span>
+            <span id="ai-tier-pill" class="mono drawer-value">Core OCR</span>
+          </div>
+          <p id="model-storage-summary" class="drawer-stats mono">Checking browser cache &amp; quota…</p>
+          <ul id="model-telemetry-list" class="model-telemetry-list mono"></ul>
+          <div class="drawer-btn-col">
+            <button type="button" id="btn-precache-qwen" class="btn-chip align-left">Cache Qwen3-VL-2B weights (~1.38 GB)</button>
+            <button type="button" id="btn-clear-models" class="btn-chip align-left">Clear AI model cache (keeps saves)</button>
           </div>
         </div>
 
-        <details class="drawer-more">
-          <summary>Jump to coordinates</summary>
-          <form id="jump-form" class="jump-form">
-            <input id="jump-input" type="text" placeholder="40.7574, -73.9856" autocomplete="off">
-            <button type="submit" class="btn-chip">Go</button>
-          </form>
-        </details>
+        <div class="drawer-divider"></div>
+
+        <div class="drawer-group">
+          <div class="drawer-slider-head">
+            <span class="drawer-label">App &amp; offline mode</span>
+            <span id="pwa-status-text" class="mono drawer-value">Checking…</span>
+          </div>
+          <div class="drawer-btn-col">
+            <button type="button" id="btn-install-app" class="btn-chip primary-chip align-left" hidden>Install app</button>
+            <button type="button" id="btn-ios-install" class="btn-chip align-left" hidden>How to add to Home Screen (iOS)</button>
+            <button type="button" id="btn-clear-location" class="btn-chip align-left" hidden>Clear saved area priority</button>
+          </div>
+        </div>
 
         <div class="drawer-divider"></div>
 
-        <p id="stats" class="drawer-stats mono">60 fps · High · 360°</p>
+        <div class="drawer-group">
+          <div class="drawer-slider-head">
+            <span class="drawer-label">Local recognition memory</span>
+            <span id="learning-stats" class="mono drawer-value">0 rules</span>
+          </div>
+          <button type="button" id="clear-learning-btn" class="btn-chip align-left">Clear local learning rules</button>
+        </div>
+
+        <p id="stats" class="drawer-stats mono">0 places cached · 0 in range · 360°</p>
       </section>
     </div>
 
-    <!-- Subtle skip button visible only during the brief cinematic arrival -->
-    <button type="button" id="btn-skip-intro" class="skip-intro" hidden>Skip intro</button>
+    <!-- Floating action pill displayed right beside a drawn selection -->
+    <div id="selection-actions" class="selection-actions" role="toolbar" aria-label="Selection actions" hidden>
+      <button type="button" id="sel-research" class="btn-chip primary-chip">Investigate selection</button>
+      <button type="button" id="sel-expand" class="btn-chip">Expand area</button>
+      <button type="button" id="sel-edit" class="btn-chip">Adjust</button>
+      <button type="button" id="sel-clear" class="btn-chip">Clear</button>
+      <button type="button" id="sel-cancel" class="btn-chip">Cancel</button>
+    </div>
 
-    <!-- Major-intersection companion dialogue -->
-    <section id="route-prompt" class="route-prompt" role="dialog" aria-labelledby="route-question" hidden>
-      <p class="route-street" id="route-street"></p>
-      <h2 id="route-question" class="route-question">Which way should we go?</h2>
-      <div id="route-options" class="route-options"></div>
-    </section>
+    <!-- Subtle Automatic Discovery Toast -->
+    <aside id="discovery-toast" class="discovery-toast" role="status" hidden>
+      <div class="discovery-toast-head">
+        <div id="toast-logo-slot" class="toast-logo-slot" hidden></div>
+        <div class="discovery-toast-body">
+          <span class="discovery-kicker" id="toast-category">Hotel</span>
+          <strong class="discovery-title" id="toast-name"></strong>
+          <span class="discovery-meta mono" id="toast-meta">42 m ahead</span>
+        </div>
+      </div>
+      <div class="discovery-toast-actions">
+        <button type="button" id="toast-open" class="btn-chip primary-chip">Investigate</button>
+        <button type="button" id="toast-dismiss" class="btn-chip" aria-label="Dismiss notification">Dismiss</button>
+      </div>
+    </aside>
 
-    <!-- Transient gentle feedback -->
+    <!-- Central Dynamic Research Panel (Desktop side panel / Mobile expandable bottom sheet) -->
+    <aside id="research-panel" class="research-panel" role="dialog" aria-label="Research results" hidden></aside>
+
+    <!-- Edge-of-Exploration-Zone Expansion Prompt -->
+    <aside id="edge-banner" class="edge-banner" role="status" hidden>
+      <div>
+        <strong class="edge-title">You're approaching the edge of your exploration area.</strong>
+        <p class="edge-sub" id="edge-sub">Expand your boundary to keep exploring around this destination.</p>
+      </div>
+      <div class="edge-actions">
+        <button type="button" id="edge-expand" class="btn-chip primary-chip">Expand to 1 km</button>
+        <button type="button" id="edge-keep" class="btn-chip">Stay here</button>
+      </div>
+    </aside>
+
+    <!-- Transient feedback -->
     <p id="hud-feedback" class="hud-feedback" role="status" hidden></p>
 
-    <!-- Bottom-center minimal companion bar -->
-    <div class="companion-bar" role="toolbar" aria-label="Walk playback controls">
-      <button type="button" id="btn-pause" class="bar-btn" aria-pressed="false">Pause</button>
-      <span class="bar-sep" aria-hidden="true"></span>
-      <button type="button" id="btn-recenter" class="bar-btn">Follow view</button>
-    </div>
+    <!-- Bottom-left 3-Tier Interactive Minimap (collapsible on compact viewports) -->
+    <section id="radar-card" class="radar-card" aria-label="Exploration zone minimap">
+      <div class="radar-header">
+        <span class="radar-title mono">Zone map</span>
+        <button type="button" id="radar-toggle-btn" class="radar-toggle-btn mono" aria-expanded="true" aria-controls="radar-body">Hide</button>
+      </div>
+      <div id="radar-body" class="radar-body">
+        <div id="radar-host" class="radar-host"></div>
+        <div id="radar-legend" class="radar-legend mono" role="group" aria-label="Toggle map marker categories">
+          <button type="button" class="legend-toggle active" data-tier="institution" aria-pressed="true"><i class="legend-dot tier-institution"></i>Public</button>
+          <button type="button" class="legend-toggle active" data-tier="landmark" aria-pressed="true"><i class="legend-dot tier-landmark"></i>Landmark</button>
+          <button type="button" class="legend-toggle active" data-tier="commercial" aria-pressed="true"><i class="legend-dot tier-commercial"></i>Business</button>
+        </div>
+      </div>
+    </section>
 
     <!-- Bottom-right discreet hint -->
     <div class="hud-keys mono" aria-hidden="true">
       <span>Drag to look</span>
       <span>·</span>
-      <span><kbd>Space</kbd> pause</span>
+      <span><kbd>S</kbd> select</span>
       <span>·</span>
-      <span><kbd>H</kbd> controls</span>
+      <span><kbd>N</kbd> nearby</span>
+      <span>·</span>
+      <span><kbd>/</kbd> search</span>
+      <span>·</span>
+      <span><kbd>H</kbd> settings</span>
+    </div>
+  </div>
+
+  <!-- Geolocation Pre-Permission Explanation Modal (Layer 8) -->
+  <div id="geo-consent-modal" class="app-modal" role="dialog" aria-modal="true" aria-labelledby="geo-modal-title" hidden>
+    <div class="app-modal-card">
+      <p class="rp-kicker">Location preference</p>
+      <h2 id="geo-modal-title" class="app-modal-title">Prioritise nearby businesses &amp; streets?</h2>
+      <p class="rp-text">
+        Your approximate city and country will be resolved locally so searches like <strong>KFC</strong> or <strong>Stanbic Bank</strong> prioritise results near you first.
+      </p>
+      <p class="rp-muted">
+        Specific city searches such as <em>KFC Tokyo</em> always override your local region. Your coordinates are never logged or tracked, and camera or microphone permissions are never requested.
+      </p>
+      <div class="app-modal-actions">
+        <button type="button" id="geo-allow-btn" class="btn btn-primary">Allow approximate location</button>
+        <button type="button" id="geo-cancel-btn" class="btn btn-ghost">Not now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS Safari Add-to-Home-Screen Guide Modal (Layer 8) -->
+  <div id="ios-install-modal" class="app-modal" role="dialog" aria-modal="true" aria-labelledby="ios-modal-title" hidden>
+    <div class="app-modal-card">
+      <p class="rp-kicker">Install on iPhone or iPad</p>
+      <h2 id="ios-modal-title" class="app-modal-title">Add Walk Explorer to Home Screen</h2>
+      <ol class="ios-steps">
+        <li>Tap the <strong>Share</strong> button in Safari's toolbar.</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+        <li>Tap <strong>Add</strong> to launch Walk Explorer full-screen like an app.</li>
+      </ol>
+      <div class="app-modal-actions">
+        <button type="button" id="ios-install-close" class="btn btn-primary">Got it</button>
+      </div>
     </div>
   </div>
 

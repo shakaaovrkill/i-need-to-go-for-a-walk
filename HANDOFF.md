@@ -1,46 +1,47 @@
 # Handoff
 
-## Done (30 Dec 2026 — Autonomous Companion Evolution)
-- **Removed NPC system & manual joystick completely**: deleted `src/npc.js`, `tests/npc.test.js`, and `src/controls.js`. Removed all NPC spawning, toggling, counting, and crowd-related quality adjustments across the app, HUD, `package.json`, tests, and docs. Our companion is now the only generated human in the scene.
-- **Configured central public Mapillary token (`src/config.js`)**: set the owner's verified public Mapillary client token (`MLY|...`, never a private secret) so visitors load **Times Square, New York City (`40.757417, -73.985611`)** automatically with zero login or token entry. `?token=...` still works as an optional override for testing.
-- **Fixed startup & Retry (`src/startup.js`, `src/main.js`)**: added `StartupController` with in-flight guarding and sequence invalidation so duplicate clicks cannot race multiple viewers and **Try Times Square again** cleanly tears down and resets state.
-- **Autonomous locomotion & physics (`src/physics.js`, `src/walker-ai.js`)**:
-  - Fixed-substep (`<= 0.02 s`) `WalkerPhysics` with smooth accel/decel (`1.08 m/s` relaxed pace), shortest-arc turning, lateral offset clamping, and distance-locked `stridePhase` (zero foot sliding across 30/60/120 FPS).
-  - Pure 9-state `WalkerAI`: `Idle`, `StartingWalk`, `Walking`, `ApproachingIntersection`, `WaitingForDirection`, `Turning`, `WalkingAgain`, `AvoidingPedestrian`, `BriefInteraction`.
-- **Major-intersection prompting (`src/roads.js`, `src/navigation.js`)**:
-  - Queries OpenStreetMap Overpass API (cached per ~110 m tile) to identify genuine major crossings (`primary`/`secondary`/`tertiary`/trunk/motorway or multi-street named intersections) and ignores split segments of the same road.
-  - Asks *"Which way should we go?"* once per junction with cooldown and ONLY genuine Mapillary direction edges (`Left`, `Straight ahead`, `Right`). Falls back cleanly to Mapillary spatial lateral branches when Overpass is unavailable.
-- **Subtle real-pedestrian awareness (`src/pedestrians.js`)**:
-  - Pure zero-dependency MVT protobuf polygon decoder for Mapillary `/{image_id}/detections` (`human--person*`, `human--rider*`).
-  - Cached per image ID; drives gentle sidestepping, slight slowing, or a brief polite pause/wave with sticky passing-side hysteresis. Toggleable in the Controls drawer and automatically scaled back on `Battery`/`Balanced` quality tiers.
-- **Upgraded single companion & ENU audit (`src/person.js`, `src/character.js`, `src/world-layer.js`, `src/geo.js`)**:
-  - ~1.75 m tall articulated companion with procedural woven fabric textures (`SRGBColorSpace`), clothing detail, layered contact shadows, and 4 `AnimationClip`s (`Idle`, `Walk`, `LookAround`, `Wave`) scrubbed directly from `stridePhase`.
-  - Audited ENU transform (`localToReferenceEnu()` + `bearingToYawRad()`), 3-point urban daylight lighting, zero-GC render loop, and full disposal.
-- **Cinematic intro (`src/cinematic.js`)**: smooth arrival glide using supported MapillaryJS `setZoom()`/`setCenter()` calls, cancellable by dragging or **Skip intro**.
-- **Adaptive quality without NPCs (`src/quality.js`)**: 3 tiers (`Battery`, `Balanced`, `High`) tuning shadow layering, cloth detail, pedestrian detection, and look-around frequency.
-- **Companion HUD (`index.html`, `src/style.css`, `src/main.js`)**: atmospheric auto-loading launch screen, clear `Live street` vs `Offline demo` status, intersection dialogue, minimal bottom **Pause / Follow view** bar, and collapsible top-right **Controls (`H`)** drawer. No `backdrop-filter` over WebGL.
-- **Comprehensive unit tests (`tests/*.test.js`)**: updated `config`, `geo`, and `quality` tests and added `physics`, `walker-ai`, `roads`, `pedestrians`, and `startup` test suites.
+## Done (31 Dec 2026 — AI Initialisation, PWA Performance, Logos, Consent Geolocation & Responsive Polish)
+
+### 1. Staged AI Model Registry & Persistent Cache (`src/model-registry.js`, `src/paddle-ocr.js`, `src/vlm-engine.js`)
+- Implemented sequential staged initialization (`appInit` → `primaryOcr` **Core Ready** → hardware-gated `qwenInit` / `warmup`) with single-flight `inFlight` promise deduplication so rapid retries/taps never spawn duplicate downloads.
+- Pinned `Qwen3-VL-2B-Instruct-ONNX` to revision `5dc9194ba42fa62c2f1440d98a71f7cd5280afe2` (**~1.38 GB q4f16** across 13 ONNX/tokenizer/processor shards) and separated weight caching (`walk-explorer-models-v1`) from WebGPU/WASM runtime session allocation via `planQwenExecutionStrategy()`.
+- Integrated honest byte/file/timing telemetry (`PaddleOCR PP-OCRv6_small` downloaded, verified `2/2` and warmed up in **~708–898 ms**; `34.3 MB` total across 7 cached model manifest/file entries verified in Settings).
+- Fixed a native `fetch` `Illegal invocation` bug (`(...args) => fetchFn(...args)`), offline-guard error handling, and forked `Promise.finally` rejection leak found during live browser testing.
+
+### 2. SP-Flow-Inspired Installable PWA & IndexedDB (`manifest.json`, `service-worker.js`, `offline.html`, `src/sw-policy.js`, `src/idb-store.js`, `src/pwa.js`)
+- Generated SVG + 4 real binary PNG icons (`icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon-180.png`) served with `HTTP 200`.
+- Implemented multi-cache Service Worker (`walk-explorer-shell-v1`, `walk-explorer-models-v1`, `walk-explorer-media-v1`) with network-first HTML + `offline.html` fallback, SWR static shell, token/API bypass, update-available banner, offline status pill, and iOS Add-to-Home-Screen modal.
+- Added `walk_explorer_db` IndexedDB (`StructuredIdbStore`) with 8 object stores protecting `savedDiscoveries` and `learningExperience` whenever `Clear AI model cache (keeps saves)` is triggered.
+
+### 3. Verified Business Logo Pipeline (`src/business-intel.js`, `src/research-panel.js`, `src/main.js`)
+- Built `resolveBusinessLogoCandidates()` and `buildVerifiedLogoNode()` chaining `Wikidata P154` → official Google/DuckDuckGo/origin favicons → clean category SVG icons across Research Panel, discovery toast, Nearby Places, and Search results.
+
+### 4. Explicit Browser Geolocation Consent & Local Search Priority (`src/location-service.js`, `src/places.js`)
+- Added `#geo-consent-modal` explaining why area priority improves local search results; zero automatic geolocation prompts on launch (verified `geoBeforeAllow === 0`, `geoAfterAllow === 1`).
+- Reverse-geocodes approved coordinates via Photon (`Near Kampala, Uganda`) and boosts local branch matches via `rankSearchCandidates()` while yielding to explicit distant cities (`KFC Tokyo`).
+
+### 5. Redesigned Loader, Formal `--z-*` Layers & Responsive Layout (`index.html`, `src/style.css`)
+- Redesigned atmospheric `#launch` with live percentage, 4-stage list, tier badge (`Core Ready` / `Advanced Ready`), and lightweight bypass button.
+- Established formal `--z-*` CSS hierarchy including `.hud-controls-anchor:has(.drawer:not([hidden]))` above `--z-research` so drawers never open behind an active Research Panel.
+- Added collapsible minimap toggle (`Hide`/`Show`), expandable Research Panel mobile bottom sheet (`Half`/`Full`/`Minimise`/`Close`), `>= 44 px` mobile controls, and fixed bottom/top banner overlaps caught in tablet/phone screenshots.
 
 ## Verified in this environment
-- Live Mapillary Graph API v4 check with configured public token: Times Square returned 250 images including 21 real 360° panoramas.
-- Live Mapillary Detections API check (`185402020504346`): returned 752 detections including 36 `human--person--individual` MVT polygons.
-- Live OpenStreetMap Overpass API check (with standard `User-Agent` header): returned valid JSON highway ways for Times Square.
-- Automated Node unit tests (`npm test`), syntax checks (`npm run lint`), and HTTP route checks (run at end of turn).
+- **Automated unit & benchmark suite (`npm test`)**: **97/97** passing (`1465 ms`), including 9 new suites in `tests/pwa-models-ux.test.js` (`SW` policy, cache validation, shard progress aggregation, Qwen strategy, `ModelRegistry` deduplication/reload/safe-clear, logo fallback, geolocation consent state, regional `KFC` vs `KFC Tokyo` ranking).
+- **Syntax lint (`npm run lint` / `lint_applet`)**: Passed across all **37** JS files (`server.js`, `service-worker.js`, all `/src/*.js`).
+- **Build check (`compile_applet`)**: Succeeded cleanly.
+- **Live Headless Chromium (`playwright-cli`) on `http://localhost:3000`**:
+  - Boot & PWA checks: `manifest.json`, 4 PNG icons, `offline.html` all `HTTP 200`; active Service Worker controller & `walk_explorer_db` verified.
+  - Geolocation consent & clear-cache persistence: verified `geoBeforeAllow: 0`, `geoAfterAllow: 1` (`Near Kampala, Uganda`), cached `34.3 MB (7 files)` persisted across reload cleanly, cleared to `0 B (0 files)` cleanly without breaking offline demo or removing saves.
+  - Offline mode (`setOffline(true)` reload on `/?demo=1`): `#net-status-pill` (`"Offline mode"`) appeared with **`errors: []`** (zero pageerrors / console errors).
+  - Multi-viewport inspection: verified **`1440×900`**, **`768×1024`** (`scrollW: 768`, `toastRadarOverlap: false`), **`430×932`** (`scrollW: 430`, `minTapHeights: [44..44]`, collapsible minimap `["Hide","Show"]`), **`375×812`** (`ResearchPanel` sheet `half: 438px` / `full: 715px`), and **`320×568`** (`scrollW: 320`, zero horizontal overflow).
 
-## Not yet verified (requires a real browser / device)
-- End-to-end visual walk-through in an incognito browser on GitHub Pages confirming WebGL rendering, animation feel, intersection prompt timing, and **Try Times Square again** UX.
-- Real-device laptop/phone FPS measurement across `Battery`, `Balanced`, and `High` tiers.
-- Loading an external CC0 Quaternius `.glb` file via `CONFIG.characterModelUrl` (pipeline wired and untested with a real `.glb`).
-- Browser-side Overpass API CORS/rate-limit behavior under heavy repeat use (curl test succeeded; graceful spatial fallback is implemented).
+- **MapillaryJS CDN Timeout & SW Bypass Fix (`src/config.js`, `src/main.js`, `src/navigation.js`, `src/explorer.js`, `src/imagery.js`, `service-worker.js`, `src/sw-policy.js`)**:
+  - Disabled speculative MapillaryJS `CacheComponent` flooding (`cache: false`), added backup start-viewpoint fallback + single transient retry on `moveToViewpoint()`, added `NETWORK_TIMEOUT` classification, and bypassed signed `fbcdn.net`/`oh`/`oe` URLs in Service Worker `fetch` (while purging stale `fbcdn.net` entries from `walk-explorer-media-v1` on activate).
+  - Verified live in headless Chromium across both **Times Square, NYC** (`NE · 056°`) and **Serena Hotel, Kampala** (`SE · 136°`) with `fbcdnCachedCount: 0` and **`errors: []`**.
+
+## Not yet verified / requires real hardware
+- **Real WebGPU GPU inference (`Qwen3-VL-2B-Instruct-ONNX`) & iOS/Android physical install prompt**: Headless Chromium runs CPU SwiftShader (`WebGPU` unavailable), so `qwen3vl` cleanly defers as designed; actual ~1.38 GB Qwen3-VL GPU inference throughput and native mobile browser home-screen installation must be benchmarked on real GPU desktop/mobile devices.
 
 ## Next
-1. Open the published GitHub Pages link in an incognito window to verify Times Square auto-launch, cinematic intro, stride grounding, and intersection prompts end-to-end.
-2. Fine-tune `CONFIG.viewer.cameraHeightDefault` and `CONFIG.walker.stepIntervalSec` after observing real Times Square panoramas.
-3. Optionally drop a CC0 rigged GLB from Quaternius Universal Base Characters into `assets/characters/companion.glb`, expose `/assets` in `server.js`, and set `CONFIG.characterModelUrl`.
-4. Add optional immersion modules on top of `Game.on()` hooks (`audio.js` footsteps/ambience, curated location switcher, missions).
-
-## Known limits
-- **Occlusion:** MapillaryJS 4.1.2 `ICustomRenderer` always draws custom 3D geometry on top of street photography; cars and walls in photos cannot natively occlude the companion.
-- **Monocular pedestrian depth:** 2D image detections yield rough angular-height distance estimates assuming a ~1.7 m adult—used only for subtle sidestepping/slowing, not exact 3D collision.
-- **Overpass availability:** Public Overpass servers can occasionally throttle requests; the app falls back automatically to Mapillary spatial-branch checks.
-- **Expected console warning:** `"Multiple instances of Three.js"` comes from MapillaryJS bundling its own internal Three.js copy.
+1. Benchmark `Cache Qwen3-VL-2B weights (~1.38 GB)` and WebGPU inference on a physical WebGPU laptop/desktop.
+2. Push verified workspace changes from Google AI Studio to GitHub (`gh-pages` / `main` root).

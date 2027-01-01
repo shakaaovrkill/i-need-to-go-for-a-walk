@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#22324a"/>
+      <stop offset="65%" stop-color="#0e141d"/>
+      <stop offset="100%" stop-color="#0a0e14"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7c873"/>
+      <stop offset="100%" stop-color="#d48824"/>
+    </linearGradient>
+    <linearGradient id="road" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#e4a13c" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#e4a13c" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <circle cx="256" cy="242" r="154" stroke="#ffffff" stroke-opacity="0.14" stroke-width="4"/>
+  <circle cx="256" cy="242" r="112" stroke="#e4a13c" stroke-opacity="0.32" stroke-width="3" stroke-dasharray="10 10"/>
+  <!-- Horizon & street perspective -->
+  <path d="M96 312 Q256 266 416 312" stroke="#e4a13c" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round"/>
+  <path d="M236 286 L154 434 L358 434 L276 286 Z" fill="url(#road)"/>
+  <path d="M256 296 L256 418" stroke="#0c1016" stroke-width="6" stroke-dasharray="14 14" stroke-linecap="round"/>
+  <!-- Compass / discovery reticle -->
+  <path d="M256 98 L286 218 L256 198 L226 218 Z" fill="url(#amber)"/>
+  <circle cx="256" cy="242" r="16" fill="#0c1016" stroke="#f7c873" stroke-width="6"/>
+  <circle cx="256" cy="242" r="5" fill="#f7c873"/>
+</svg>

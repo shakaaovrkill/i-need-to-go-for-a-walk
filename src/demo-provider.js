@@ -4,7 +4,7 @@ import { DataProviderBase, S2GeometryProvider } from 'mapillary-js';
 import { renderPano } from './demo-pano.js';
 
 export const DEMO_START_ID = 'demo-2';
-const COUNT = 80;
+const COUNT = 105; // ~624 m so users can test approaching the 500 m exploration boundary
 const SPACING = 6; // metres
 const METRES_PER_DEGREE = 111320;
 const PANO = { w: 1536, h: 768 };
@@ -13,6 +13,21 @@ const idOf = (i) => `demo-${i}`;
 const indexOf = (id) => Number(id.split('-')[1]);
 const lngLatOf = (i) => ({ lng: 0, lat: (i * SPACING) / METRES_PER_DEGREE });
 const ids = Array.from({ length: COUNT }, (_, i) => idOf(i));
+
+export const DEMO_VIEWPOINTS = ids
+  .filter((_, i) => i % 5 === 2 || i === 0)
+  .map((id) => {
+    const i = indexOf(id);
+    const pt = lngLatOf(i);
+    return {
+      id,
+      lat: pt.lat,
+      lng: pt.lng,
+      isPano: true,
+      sequence: 'demo-seq',
+      compassAngle: 0,
+    };
+  });
 
 function jpegOf(index) {
   const canvas = document.createElement('canvas');

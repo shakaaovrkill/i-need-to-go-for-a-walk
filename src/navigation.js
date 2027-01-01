@@ -1,183 +1,115 @@
-// MapillaryJS 4.1.2 graph navigation controller.
-// Uses only verified MapillaryJS APIs: sequenceedges, spatialedges, moveDir,
-// getImage, getPointOfView. Never fabricates unsupported directions.
-import { NavigationDirection } from 'mapillary-js';
-import { classifyRelativeTurn, normDeg, shortestAngleDelta, walkDirection } from './geo.js';
+// Pure panoramic viewpoint navigation controller (no walking simulation, no bottom arrows).
+// Manages real MapillaryJS 4.1.2 viewpoint transitions with brief smooth crossfades,
+// and filters candidate viewpoints inside the active ExplorationZone.
+import { CONFIG } from './config.js';
+import { bearingBetweenLngLat, haversineMetres, shortestAngleDelta } from './geo.js';
 
 export class NavigationController {
-  constructor(viewer, { onEdgesChange } = {}) {
+  constructor(viewer, { onTransition } = {}) {
     this.viewer = viewer;
-    this.onEdgesChange = onEdgesChange;
-    this.sequenceEdges = [];
-    this.spatialEdges = [];
-    this.busy = false;
+    this.onTransition = onTransition;
     this.currentImage = null;
-
-    this._onSequenceEdges = (e) => {
-      this.sequenceEdges = e?.status?.edges ?? [];
-      this.onEdgesChange?.(this.getSummary());
-    };
-    this._onSpatialEdges = (e) => {
-      this.spatialEdges = e?.status?.edges ?? [];
-      this.onEdgesChange?.(this.getSummary());
-    };
+    this.busy = false;
     this._onImage = (e) => {
       this.currentImage = e?.image ?? null;
-      this.onEdgesChange?.(this.getSummary());
     };
-
-    viewer.on('sequenceedges', this._onSequenceEdges);
-    viewer.on('spatialedges', this._onSpatialEdges);
     viewer.on('image', this._onImage);
   }
 
-  _hasSpatial(dir) {
-    return this.spatialEdges.find((edge) => edge?.data?.direction === dir) ?? null;
-  }
-
-  _hasSequence(dir) {
-    return this.sequenceEdges.find((edge) => edge?.data?.direction === dir) ?? null;
-  }
-
-  getSummary() {
-    return {
-      isPano: this.currentImage?.cameraType === 'spherical',
-      sequenceEdges: this.sequenceEdges.length,
-      spatialEdges: this.spatialEdges.length,
-      hasLateral: Boolean(
-        this._hasSpatial(NavigationDirection.TurnLeft)
-        || this._hasSpatial(NavigationDirection.StepLeft)
-        || this._hasSpatial(NavigationDirection.TurnRight)
-        || this._hasSpatial(NavigationDirection.StepRight),
-      ),
-      busy: this.busy,
-    };
-  }
-
   /**
-   * Return the genuinely available forward/left/right route options relative to `headingDeg`.
-   * Only includes directions supported by real MapillaryJS edges (never invents fake options).
+   * Move smoothly to a specific real Mapillary viewpoint ID with a gentle visual transition.
    */
-  getRouteOptions(headingDeg) {
-    const options = [];
-    const seenKinds = new Set();
-
-    const addOption = (kind, label, direction, bearing) => {
-      if (seenKinds.has(kind)) return;
-      seenKinds.add(kind);
-      options.push({ kind, label, direction, bearing: normDeg(bearing) });
-    };
-
-    // Prefer spatial forward/left/right when available because they carry worldMotion/bearing.
-    const spFwd = this._hasSpatial(NavigationDirection.StepForward);
-    if (spFwd) {
-      const b = Number.isFinite(spFwd.data?.worldMotionAzimuth)
-        ? (spFwd.data.worldMotionAzimuth * 180) / Math.PI
-        : headingDeg;
-      addOption('straight', 'Straight ahead', NavigationDirection.StepForward, b);
-    }
-
-    const spLeft = this._hasSpatial(NavigationDirection.TurnLeft)
-      ?? this._hasSpatial(NavigationDirection.StepLeft);
-    if (spLeft) {
-      const dir = spLeft.data.direction;
-      const b = Number.isFinite(spLeft.data?.worldMotionAzimuth)
-        ? (spLeft.data.worldMotionAzimuth * 180) / Math.PI
-        : headingDeg - 90;
-      addOption('left', 'Left', dir, b);
-    }
-
-    const spRight = this._hasSpatial(NavigationDirection.TurnRight)
-      ?? this._hasSpatial(NavigationDirection.StepRight);
-    if (spRight) {
-      const dir = spRight.data.direction;
-      const b = Number.isFinite(spRight.data?.worldMotionAzimuth)
-        ? (spRight.data.worldMotionAzimuth * 180) / Math.PI
-        : headingDeg + 90;
-      addOption('right', 'Right', dir, b);
-    }
-
-    // Add sequence continuation if not already represented as straight ahead.
-    const compass = this.currentImage?.compassAngle ?? headingDeg;
-    const seqPref = walkDirection(headingDeg, compass, true);
-    const seqDir = seqPref === 'next' ? NavigationDirection.Next : NavigationDirection.Prev;
-    const seqEdge = this._hasSequence(seqDir);
-    if (seqEdge && !seenKinds.has('straight')) {
-      const rel = classifyRelativeTurn(headingDeg, compass);
-      const bearing = seqPref === 'next' ? compass : normDeg(compass + 180);
-      if (rel !== 'back') {
-        addOption('straight', 'Straight ahead', seqDir, bearing);
-      }
-    }
-
-    // Ensure consistent Left / Straight / Right order.
-    const order = { left: 0, straight: 1, right: 2 };
-    return options.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
-  }
-
-  /**
-   * Pick the best continuation along the street without unnecessary U-turns.
-   * Returns a NavigationDirection or null if at a dead-end.
-   */
-  async pickContinuationDirection(travelHeading) {
-    // 1. Prefer native spatial StepForward (continues naturally across nearby sequences).
-    if (this._hasSpatial(NavigationDirection.StepForward)) {
-      return NavigationDirection.StepForward;
-    }
-
-    // 2. Otherwise follow sequence edge aligned with `travelHeading`.
-    let image = this.currentImage;
-    if (!image) {
-      try { image = await this.viewer.getImage(); } catch { return null; }
-    }
-    const compass = image?.compassAngle ?? travelHeading;
-    const pref = walkDirection(travelHeading, compass, true);
-    const preferredDir = pref === 'next' ? NavigationDirection.Next : NavigationDirection.Prev;
-    if (this.sequenceEdges.length === 0 || this._hasSequence(preferredDir)) {
-      return preferredDir;
-    }
-
-    // 3. Check if a spatial turn leads closer to our heading than reversing.
-    let bestDir = null;
-    let bestDelta = 125;
-    for (const edge of this.spatialEdges) {
-      const dir = edge?.data?.direction;
-      if (dir === NavigationDirection.StepBackward || dir === NavigationDirection.TurnU) continue;
-      if (!Number.isFinite(edge?.data?.worldMotionAzimuth)) continue;
-      const b = normDeg((edge.data.worldMotionAzimuth * 180) / Math.PI);
-      const delta = Math.abs(shortestAngleDelta(travelHeading, b));
-      if (delta < bestDelta) {
-        bestDelta = delta;
-        bestDir = dir;
-      }
-    }
-    return bestDir;
-  }
-
-  async move(direction) {
-    if (this.busy || direction === null || direction === undefined) {
-      return { moved: false, reason: this.busy ? 'busy' : 'end' };
-    }
+  async moveToViewpoint(imageId) {
+    if (!imageId || this.busy) return { moved: false, reason: this.busy ? 'busy' : 'invalid' };
     this.busy = true;
-    this.onEdgesChange?.(this.getSummary());
+    this.onTransition?.('start');
     try {
-      const image = await this.viewer.moveDir(direction);
-      this.currentImage = image;
-      return { moved: true, direction, image };
-    } catch (error) {
-      const msg = error?.message ?? '';
-      const reason = /cancel/i.test(msg) ? 'cancelled' : 'end';
-      return { moved: false, reason, error };
+      // Allow brief crossfade fade-in before swapping the panoramic sphere.
+      await new Promise((resolve) => globalThis.setTimeout?.(resolve, Math.round(CONFIG.viewer.crossfadeMs * 0.45)) ?? resolve());
+      let lastError = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const image = await this.viewer.moveTo(imageId);
+          this.currentImage = image;
+          return { moved: true, image };
+        } catch (error) {
+          lastError = error;
+          const msg = String(error?.message || error || '');
+          const isCancelled = error?.name === 'CancelMapillaryError' || /cancelled/i.test(msg);
+          const isTransient = /request timeout|request error|response empty/i.test(msg);
+          if (isCancelled || !isTransient || attempt === 1) break;
+          await new Promise((resolve) => globalThis.setTimeout?.(resolve, CONFIG.viewer.moveRetryDelayMs ?? 350) ?? resolve());
+        }
+      }
+      const isTimeout = /request timeout|timed out/i.test(String(lastError?.message || ''));
+      return { moved: false, reason: isTimeout ? 'timeout' : 'error', error: lastError };
     } finally {
       this.busy = false;
-      this.onEdgesChange?.(this.getSummary());
+      this.onTransition?.('end');
     }
+  }
+
+  /** Return nearby viewpoints strictly inside `zone`, sorted by proximity. */
+  getViewpointsInZone(viewpoints, zone, currentCoords, excludeId = null) {
+    if (!Array.isArray(viewpoints) || !zone) return [];
+    return viewpoints
+      .filter((vp) => vp?.id && vp.id !== excludeId && zone.contains(vp))
+      .map((vp) => ({
+        ...vp,
+        distance: currentCoords ? haversineMetres(currentCoords, vp) : 0,
+      }))
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+  /** Find the BEST available viewpoint inside `zone` for viewing `targetCoords` (not merely nearest). */
+  findNearestToTarget(viewpoints, targetCoords, zone, excludeId = null) {
+    const candidates = this.getViewpointsInZone(viewpoints, zone, targetCoords, excludeId);
+    if (!candidates.length) return null;
+
+    let best = null;
+    let bestScore = -Infinity;
+    for (const vp of candidates) {
+      const bearingToTarget = bearingBetweenLngLat(vp, targetCoords);
+      const facingDelta = Math.abs(shortestAngleDelta(vp.compassAngle ?? 0, bearingToTarget));
+      let distScore;
+      if (vp.distance >= 14 && vp.distance <= 65) distScore = 36 - Math.abs(vp.distance - 32) * 0.16;
+      else if (vp.distance < 14) distScore = 18 + (vp.distance / 14) * 10;
+      else distScore = Math.max(-20, 26 - (vp.distance - 65) * 0.18);
+
+      const panoScore = vp.isPano ? 32 : 0;
+      const facingScore = vp.isPano
+        ? 12 - Math.min(180, facingDelta) * 0.04
+        : (facingDelta <= 45 ? 24 : facingDelta <= 80 ? 8 : -14);
+      const score = distScore + panoScore + facingScore;
+      if (score > bestScore) {
+        bestScore = score;
+        best = vp;
+      }
+    }
+    return best;
+  }
+
+  /** Find a viewpoint roughly ahead in a given bearing within `zone`. */
+  findViewpointAlongBearing(viewpoints, currentCoords, bearingDeg, zone, excludeId = null) {
+    const candidates = this.getViewpointsInZone(viewpoints, zone, currentCoords, excludeId);
+    let best = null;
+    let bestScore = Infinity;
+    for (const vp of candidates) {
+      if (vp.distance < 8 || vp.distance > 180) continue;
+      const b = bearingBetweenLngLat(currentCoords, vp);
+      const delta = Math.abs(shortestAngleDelta(bearingDeg, b));
+      if (delta > 65) continue;
+      const score = delta * 1.4 + vp.distance * 0.4 - (vp.isPano ? 12 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = vp;
+      }
+    }
+    return best;
   }
 
   dispose() {
     try {
-      this.viewer.off('sequenceedges', this._onSequenceEdges);
-      this.viewer.off('spatialedges', this._onSpatialEdges);
       this.viewer.off('image', this._onImage);
     } catch {
       // Viewer already removed.
